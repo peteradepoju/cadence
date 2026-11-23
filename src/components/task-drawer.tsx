@@ -10,6 +10,8 @@ import { aiProblem } from "../lib/gemini";
 import { type Reminder, uid } from "../lib/model";
 import { all, get, put, useColl, useRec, settings } from "../lib/store";
 import { fileBlob } from "../lib/sync";
+import { useFileUrl } from "./image";
+import { shrinkPhoto } from "../lib/images";
 import { idb } from "../lib/idb";
 import { start as startFocus } from "../lib/focus";
 import { PriorityChip, ProjectChip, TagChip, WhenChip, Chip } from "./pickers";
@@ -239,28 +241,8 @@ function Reminders({ task }: { task: ReturnType<typeof get<"tasks">> & object })
 
 const isImage = (a: Pick<Attachment, "mime" | "name">) => a.mime?.startsWith("image/") || /\.(png|jpe?g|gif|webp|avif|heic|bmp|svg)$/i.test(a.name);
 
-/** The picture behind an attachment, from this device or from Drive. */
-function useFileUrl(a: Attachment | null): { url: string | null; state: "loading" | "ready" | "missing" } {
-  const [r, setR] = useState<{ url: string | null; state: "loading" | "ready" | "missing" }>({ url: null, state: "loading" });
-  useEffect(() => {
-    if (!a) return;
-    let url: string | null = null, live = true;
-    setR({ url: null, state: "loading" });
-    fileBlob(a.id).then(b => {
-      if (!live) return;
-      if (!b) { setR({ url: null, state: "missing" }); return; }
-      // Drive sometimes hands back a file with no type; images need one to display.
-      const typed = b.type && b.type !== "application/octet-stream" ? b : new Blob([b], { type: a.mime || "image/jpeg" });
-      url = URL.createObjectURL(typed);
-      setR({ url, state: "ready" });
-    }).catch(() => live && setR({ url: null, state: "missing" }));
-    return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [a?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  return r;
-}
-
 function Thumb({ a, onOpen }: { a: Attachment; onOpen: () => void }) {
-  const { url, state } = useFileUrl(a);
+  const { url, state } = useFileUrl(a.id, a.mime);
   return (
     <button onClick={onOpen} title={a.name} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-surface-2 grid place-items-center">
       {url ? <img src={url} alt={a.name} className="h-full w-full object-cover" loading="lazy" />
@@ -272,7 +254,7 @@ function Thumb({ a, onOpen }: { a: Attachment; onOpen: () => void }) {
 
 function Viewer({ list, index, onIndex, onClose, onDownload }: { list: Attachment[]; index: number; onIndex: (i: number) => void; onClose: () => void; onDownload: (a: Attachment) => void }) {
   const a = list[index] ?? null;
-  const { url, state } = useFileUrl(a);
+  const { url, state } = useFileUrl(a.id, a.mime);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "ArrowRight") onIndex((index + 1) % list.length); if (e.key === "ArrowLeft") onIndex((index - 1 + list.length) % list.length); };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
@@ -330,19 +312,4 @@ function Attachments({ task, onOpen }: { task: Task; onOpen: (id: string, name: 
       {view !== null && <Viewer list={images} index={view} onIndex={setView} onClose={() => setView(null)} onDownload={a => onOpen(a.id, a.name)} />}
     </>
   );
-}
-
-/** Big phone photos are scaled down (longest side 2400px) so they sync quickly; other files are kept as they are. */
-async function shrinkPhoto(f: File): Promise<File> {
-  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(f.type) || f.size < 1.5 * 1024 * 1024) return f;
-  try {
-    const bmp = await createImageBitmap(f);
-    const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise<Blob | null>(r => c.toBlob(r, "image/jpeg", 0.85));
-    if (!blob || blob.size >= f.size) return f;
-    return new File([blob], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
-  } catch { return f; }
 }

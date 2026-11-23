@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Copy, Download, FileText, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pin, PinOff, Plus, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, FileDown, FileText, Loader2, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pin, PinOff, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import { Page } from "../components/shell";
 import { NotesEditor, plainText } from "../components/notes";
 import { Button, Empty, IconBtn, MenuItem, PageHeader, Popover, cx, toast, useConfirm, useIsMobile } from "../components/ui";
 import { TagChip } from "../components/pickers";
 import { ensureTag } from "../lib/actions";
-import { niceDate, today } from "../lib/dates";
+import { niceDate } from "../lib/dates";
 import { uid, type Note } from "../lib/model";
+import { downloadWord, fileName, save } from "../lib/note-export";
 import { all, create, put, remove, restore, useColl } from "../lib/store";
 
 // Notes: somewhere to jot things down. The body is the same Markdown the task notes use, so what
@@ -121,16 +122,36 @@ function Editor({ note, full, onFull, onClose, onDelete }: { note: Note; full: b
   useEffect(() => { setTitle(note.title); }, [note.id, note.title]);
   useEffect(() => { if (!note.title && !note.body) titleRef.current?.focus(); }, [note.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const save = (p: Partial<Note>) => put("notes", note.id, { ...p, updatedAt: new Date().toISOString() });
+  const [busy, setBusy] = useState(false);
+  const edit = (p: Partial<Note>) => put("notes", note.id, { ...p, updatedAt: new Date().toISOString() });
+
+  /** A PDF comes from the browser's own print, which keeps the text real and the pictures sharp. */
+  const printIt = () => {
+    (document.activeElement as HTMLElement | null)?.blur();   // leave the editor, so the note prints formatted
+    setTimeout(() => {
+      document.body.dataset.print = "note";
+      const done = () => { delete document.body.dataset.print; window.removeEventListener("afterprint", done); };
+      window.addEventListener("afterprint", done);
+      window.print();
+      setTimeout(done, 1000);
+    }, 120);
+  };
+
+  const word = async () => {
+    setBusy(true);
+    try { await downloadWord(noteTitle(note), note.body); }
+    catch { toast("Couldn't build the Word document.", { tone: "error" }); }
+    setBusy(false);
+  };
 
   return (
-    <div className={cx("rounded-2xl border border-border bg-surface", full && "fixed inset-0 z-40 rounded-none border-0 overflow-y-auto")}>
-      <div className="flex items-center gap-1 border-b border-border px-3 py-2">
+    <div className={cx("print-note rounded-2xl border border-border bg-surface", full && "fixed inset-0 z-40 rounded-none border-0 overflow-y-auto")}>
+      <div className="no-print flex items-center gap-1 border-b border-border px-3 py-2">
         <input ref={titleRef} className="min-w-0 flex-1 bg-transparent font-display text-[22px] outline-none placeholder:text-faint"
           placeholder="Title" value={title} onChange={e => setTitle(e.target.value)}
-          onBlur={() => { if (title !== note.title) save({ title: title.trim() }); }}
+          onBlur={() => { if (title !== note.title) edit({ title: title.trim() }); }}
           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-        <IconBtn label={note.pinned ? "Unpin" : "Pin to top"} onClick={() => save({ pinned: !note.pinned })}>
+        <IconBtn label={note.pinned ? "Unpin" : "Pin to top"} onClick={() => edit({ pinned: !note.pinned })}>
           {note.pinned ? <PinOff size={16} /> : <Pin size={16} />}
         </IconBtn>
         <IconBtn label={full ? "Leave full screen" : "Full screen"} onClick={() => onFull(!full)}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</IconBtn>
@@ -141,6 +162,8 @@ function Editor({ note, full, onFull, onClose, onDelete }: { note: Note; full: b
               try { await navigator.clipboard.writeText(`${noteTitle(note)}\n\n${note.body}`); toast("Copied"); }
               catch { toast("Couldn't copy on this device.", { tone: "error" }); }
             }}>Copy as text</MenuItem>
+            <MenuItem icon={busy ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />} onClick={() => { void word(); close(); }}>Download as Word</MenuItem>
+            <MenuItem icon={<Printer size={15} />} onClick={() => { close(); printIt(); }}>Save as PDF or print</MenuItem>
             <MenuItem icon={<Download size={15} />} onClick={() => { downloadNote(note); close(); }}>Download as Markdown</MenuItem>
             <MenuItem icon={<FileText size={15} />} onClick={() => {
               const { id: _o, ...rest } = note; void _o;
@@ -155,11 +178,12 @@ function Editor({ note, full, onFull, onClose, onDelete }: { note: Note; full: b
       </div>
 
       <div className={cx("px-4 py-3", full && "mx-auto max-w-[820px]")}>
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          <TagChip value={note.tags} onChange={t => { t.forEach(ensureTag); save({ tags: t }); }} />
+        <h1 className="mb-2 hidden font-display text-[26px] print:block">{noteTitle(note)}</h1>
+        <div className="no-print mb-2 flex flex-wrap items-center gap-1.5">
+          <TagChip value={note.tags} onChange={t => { t.forEach(ensureTag); edit({ tags: t }); }} />
           <span className="text-xs text-faint">{words(note.body)} word{words(note.body) === 1 ? "" : "s"} · edited {niceDate(note.updatedAt.slice(0, 10))}</span>
         </div>
-        <NotesEditor key={note.id} value={note.body} onSave={v => save({ body: v })} placeholder="Start writing…" />
+        <NotesEditor key={note.id} value={note.body} onSave={v => edit({ body: v })} placeholder="Start writing…" />
       </div>
     </div>
   );
@@ -167,12 +191,7 @@ function Editor({ note, full, onFull, onClose, onDelete }: { note: Note; full: b
 
 function downloadNote(note: Note) {
   const text = `# ${noteTitle(note)}\n\n${note.body}\n`;
-  const a = document.createElement("a");
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-  a.href = url;
-  a.download = `${noteTitle(note).replace(/[^\w\s-]/g, "").trim().slice(0, 60) || "note"}-${today()}.md`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  save(new Blob([text], { type: "text/markdown" }), `${fileName(noteTitle(note))}.md`);
 }
 
 /** For the search palette. */

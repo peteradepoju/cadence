@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Baseline, Bold, CaseSensitive, Italic, Underline, Highlighter, Strikethrough, Heading, List, ListOrdered, ListChecks, Quote, Link2, Code, Table, Pencil, Eye } from "lucide-react";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Baseline, Bold, CaseSensitive, ImagePlus, Italic, Underline, Highlighter, Strikethrough, Heading, List, ListOrdered, ListChecks, Quote, Link2, Code, Table, Pencil, Eye } from "lucide-react";
 import { Popover } from "./ui";
+import { NoteImage } from "./image";
+import { imagesIn, storeImage, TooBig } from "../lib/images";
 import { cx } from "./ui";
 
 // Task notes: plain Markdown underneath (so they stay readable in Google Tasks and in exports),
@@ -16,44 +18,71 @@ export type Size = (typeof SIZES)[number];
 const SIZE_EM: Record<Size, string> = { small: "0.85em", large: "1.28em", huge: "1.6em" };
 export type Align = "left" | "center" | "right" | "justify";
 
-/** Reads "red large" into the bits that mean something, ignoring anything else. */
-function spanStyle(tokens: string): React.CSSProperties | null {
-  const parts = tokens.toLowerCase().split(/[\s,]+/).filter(Boolean);
-  const style: React.CSSProperties = {};
-  let any = false;
-  for (const t of parts) {
-    if ((INK as readonly string[]).includes(t)) { style.color = `var(--ink-${t})`; any = true; }
-    else if ((SIZES as readonly string[]).includes(t)) { style.fontSize = SIZE_EM[t as Size]; any = true; }
-  }
-  return any ? style : null;
-}
-
 // ── Rendering ──────────────────────────────────────────────────────────────
 const SAFE_URL = /^(https?:\/\/|mailto:|tel:)/i;
 
-function inline(text: string, key = "i"): ReactNode[] {
-  const out: ReactNode[] = [];
-  // order matters: code first, then links, then emphasis
-  const re = /(`[^`]+`)|(\[([^\]]+)\]\(([^)\s]+)\))|(\*\*([^*]+)\*\*)|(__([^_]+)__)|(~~([^~]+)~~)|(\+\+([^+]+)\+\+)|(==([^=]+)==)|(\*([^*\s][^*]*)\*)|(\b_([^_\s][^_]*)_\b)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(\[([^\]]+)\]\{([a-z0-9 ,]+)\})/g;
-  let last = 0, m: RegExpExecArray | null, n = 0;
+/** A stretch of text with whatever marks apply to it. */
+export interface Run {
+  text: string;
+  bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; mark?: boolean; code?: boolean;
+  href?: string; ink?: Ink; size?: Size;
+}
+
+const INLINE_RE = /(`[^`]+`)|(\[([^\]]+)\]\(([^)\s]+)\))|(\*\*([^*]+)\*\*)|(__([^_]+)__)|(~~([^~]+)~~)|(\+\+([^+]+)\+\+)|(==([^=]+)==)|(\*([^*\s][^*]*)\*)|(\b_([^_\s][^_]*)_\b)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(\[([^\]]+)\]\{([a-z0-9 ,]+)\})/g;
+
+/**
+ * Reads a line into runs. One reader, used both by what you see on screen and by what a Word
+ * document or a printed page is built from, so the three can't drift apart.
+ */
+export function inlineRuns(text: string, carry: Omit<Run, "text"> = {}): Run[] {
+  const out: Run[] = [];
+  const re = new RegExp(INLINE_RE.source, "g");
+  const add = (t: string, extra: Omit<Run, "text"> = {}) => { if (t) out.push({ ...carry, ...extra, text: t }); };
+  const nest = (t: string, extra: Omit<Run, "text">) => out.push(...inlineRuns(t, { ...carry, ...extra }));
+  let last = 0, m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    const k = `${key}-${n++}`;
-    if (m[1]) out.push(<code key={k} className="rounded bg-surface-2 px-1 font-mono text-[0.9em]">{m[1].slice(1, -1)}</code>);
-    else if (m[2]) out.push(SAFE_URL.test(m[4]) ? <a key={k} href={m[4]} target="_blank" rel="noreferrer" className="text-accent-strong underline underline-offset-2">{inline(m[3], k)}</a> : m[0]);
-    else if (m[5]) out.push(<strong key={k}>{inline(m[6], k)}</strong>);
-    else if (m[7]) out.push(<strong key={k}>{inline(m[8], k)}</strong>);
-    else if (m[9]) out.push(<s key={k}>{inline(m[10], k)}</s>);
-    else if (m[11]) out.push(<u key={k}>{inline(m[12], k)}</u>);
-    else if (m[13]) out.push(<mark key={k} className="rounded bg-[var(--warning)]/35 px-0.5 text-fg">{inline(m[14], k)}</mark>);
-    else if (m[15]) out.push(<em key={k}>{inline(m[16], k)}</em>);
-    else if (m[17]) out.push(<em key={k}>{inline(m[18], k)}</em>);
-    else if (m[19]) out.push(<a key={k} href={m[19]} target="_blank" rel="noreferrer" className="text-accent-strong underline underline-offset-2 break-all">{m[19]}</a>);
-    else if (m[20]) { const st = spanStyle(m[22]); out.push(st ? <span key={k} style={st}>{inline(m[21], k)}</span> : <span key={k}>{inline(m[21], k)}</span>); }
+    if (m.index > last) add(text.slice(last, m.index));
+    if (m[1]) add(m[1].slice(1, -1), { code: true });
+    else if (m[2]) { if (SAFE_URL.test(m[4])) nest(m[3], { href: m[4] }); else add(m[0]); }
+    else if (m[5]) nest(m[6], { bold: true });
+    else if (m[7]) nest(m[8], { bold: true });
+    else if (m[9]) nest(m[10], { strike: true });
+    else if (m[11]) nest(m[12], { underline: true });
+    else if (m[13]) nest(m[14], { mark: true });
+    else if (m[15]) nest(m[16], { italic: true });
+    else if (m[17]) nest(m[18], { italic: true });
+    else if (m[19]) add(m[19], { href: m[19] });
+    else if (m[20]) {
+      const parts = m[22].toLowerCase().split(/[\s,]+/).filter(Boolean);
+      const extra: Omit<Run, "text"> = {};
+      for (const t of parts) {
+        if ((INK as readonly string[]).includes(t)) extra.ink = t as Ink;
+        else if ((SIZES as readonly string[]).includes(t)) extra.size = t as Size;
+      }
+      nest(m[21], extra);
+    }
     last = re.lastIndex;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) add(text.slice(last));
   return out;
+}
+
+function inline(text: string, key = "i"): ReactNode[] {
+  return inlineRuns(text).map((r, n) => {
+    const style: React.CSSProperties = {};
+    if (r.ink) style.color = `var(--ink-${r.ink})`;
+    if (r.size) style.fontSize = SIZE_EM[r.size];
+    let node: ReactNode = r.text;
+    if (r.code) node = <code className="rounded bg-surface-2 px-1 font-mono text-[0.9em]">{node}</code>;
+    if (r.bold) node = <strong>{node}</strong>;
+    if (r.italic) node = <em>{node}</em>;
+    if (r.strike) node = <s>{node}</s>;
+    if (r.underline) node = <u>{node}</u>;
+    if (r.mark) node = <mark className="rounded bg-[var(--warning)]/35 px-0.5 text-fg">{node}</mark>;
+    if (r.href) node = <a href={r.href} target="_blank" rel="noreferrer" className="text-accent-strong underline underline-offset-2 break-all">{node}</a>;
+    const hasStyle = Object.keys(style).length > 0;
+    return <span key={`${key}-${n}`} style={hasStyle ? style : undefined}>{node}</span>;
+  });
 }
 
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(\[( |x|X)\]\s+)?(.*)$/;
@@ -74,6 +103,8 @@ export function Markdown({ text, onToggle, from = 0 }: { text: string; onToggle?
       blocks.push(<pre key={i} className="rounded-lg bg-surface-2 p-3 font-mono text-[13px] overflow-x-auto whitespace-pre">{body.join("\n")}</pre>);
       continue;
     }
+    const img = line.match(/^!\[([^\]]*)\]\(file:([a-z0-9]+)\)\s*$/i);
+    if (img) { blocks.push(<NoteImage key={i} id={img[2]} alt={img[1]} />); i++; continue; }
     const h = line.match(/^(#{1,3})\s+(.*)$/);
     if (h) {
       const cls = h[1].length === 1 ? "font-display text-[22px]" : h[1].length === 2 ? "font-display text-[19px]" : "font-semibold";
@@ -150,6 +181,7 @@ export function Markdown({ text, onToggle, from = 0 }: { text: string; onToggle?
     const para: string[] = [];
     while (i < lines.length && lines[i].trim() && !LIST.test(lines[i]) && !/^(#{1,3}\s|>|```|-{3,}\s*$)/.test(lines[i])
            && !/^:::/.test(lines[i])
+           && !/^!\[[^\]]*\]\(file:[a-z0-9]+\)\s*$/i.test(lines[i])
            && !(/\|/.test(lines[i]) && i + 1 < lines.length && /\|/.test(lines[i + 1]) && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]))) para.push(lines[i++]);
     blocks.push(<p key={i} className="whitespace-pre-wrap break-words">{para.map((p, k) => <span key={k}>{k > 0 && "\n"}{inline(p, `p${i}-${k}`)}</span>)}</p>);
   }
@@ -161,6 +193,7 @@ export function plainText(text: string): string {
   return text
     .split("\n")
     .filter(l => !/^:::/.test(l.trim()))                        // alignment fences
+    .map(l => l.replace(/^!\[([^\]]*)\]\(file:[a-z0-9]+\)\s*$/i, (_m, alt) => alt || "Picture"))
     // Line markers have to go line by line, before anything is joined up.
     .map(l => l
       .replace(/^\s*[-*+]\s+\[( |x|X)\]\s+/, "")                // checkboxes
@@ -326,6 +359,8 @@ const TOOLS: { act: Act; icon: ReactNode; label: string; key?: string }[] = [
 export function NotesEditor({ value, onSave, placeholder = "Notes, links, details…" }: { value: string; onSave: (v: string) => void; placeholder?: string }) {
   const [editing, setEditing] = useState(!value.trim());
   const [text, setText] = useState(value);
+  const [note, setNote] = useState("");
+  const [over, setOver] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<{ start: number; end: number } | null>(null);
   useEffect(() => { if (document.activeElement !== ref.current) setText(value); }, [value]);
@@ -335,6 +370,30 @@ export function NotesEditor({ value, onSave, placeholder = "Notes, links, detail
     if (pending.current) { el.setSelectionRange(pending.current.start, pending.current.end); pending.current = null; }
   }, [text, editing]);
   const save = (v = text) => { if (v !== value) onSave(v); };
+
+  /** Puts each picture on its own line where the cursor is. */
+  const addImages = async (files: File[]) => {
+    const el = ref.current;
+    if (!files.length || !el) return;
+    let at = el.selectionStart, body = text;
+    for (const f of files) {
+      try {
+        const { id, name } = await storeImage(f);
+        const before = body.slice(0, at);
+        const lead = !before || before.endsWith("\n") ? "" : "\n";
+        const mark = `${lead}![${name}](file:${id})\n`;
+        body = before + mark + body.slice(at);
+        at += mark.length;
+      } catch (e) {
+        setNote(e instanceof TooBig ? e.message : "That picture couldn't be added.");
+        setTimeout(() => setNote(""), 4000);
+      }
+    }
+    pending.current = { start: at, end: at };
+    setText(body);
+    save(body);
+    el.focus();
+  };
 
   const run = (act: Act, arg = "") => {
     const el = ref.current; if (!el) return;
@@ -353,7 +412,7 @@ export function NotesEditor({ value, onSave, placeholder = "Notes, links, detail
     );
   }
   return (
-    <div className="rounded-xl border border-border bg-surface focus-within:border-border-strong">
+    <div className={cx("rounded-xl border bg-surface focus-within:border-border-strong", over ? "border-accent" : "border-border")}>
       <div className="flex flex-wrap items-center gap-0.5 border-b border-border px-1.5 py-1">
         {TOOLS.map(t => (
           <button key={t.act} type="button" title={t.label} aria-label={t.label} onMouseDown={e => e.preventDefault()} onClick={() => run(t.act)}
@@ -393,6 +452,13 @@ export function NotesEditor({ value, onSave, placeholder = "Notes, links, detail
           )}
         </Popover>
 
+        <label title="Insert a picture" aria-label="Insert a picture"
+          className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg">
+          <ImagePlus size={15} />
+          <input type="file" accept="image/*" multiple className="hidden"
+            onChange={e => { void addImages(imagesIn(e.target.files)); e.target.value = ""; }} />
+        </label>
+
         {([["left", AlignLeft, "Align left"], ["center", AlignCenter, "Centre"], ["right", AlignRight, "Align right"], ["justify", AlignJustify, "Justify"]] as const).map(([v, Icon, label]) => (
           <button key={v} type="button" title={label} aria-label={label} onMouseDown={e => e.preventDefault()} onClick={() => run("align", v)}
             className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg"><Icon size={15} /></button>
@@ -404,6 +470,10 @@ export function NotesEditor({ value, onSave, placeholder = "Notes, links, detail
       </div>
       <textarea ref={ref} value={text} placeholder={placeholder}
         onChange={e => setText(e.target.value)}
+        onPaste={e => { const f = imagesIn(e.clipboardData?.files); if (f.length) { e.preventDefault(); void addImages(f); } }}
+        onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }}
+        onDragLeave={() => setOver(false)}
+        onDrop={e => { const f = imagesIn(e.dataTransfer?.files); setOver(false); if (f.length) { e.preventDefault(); void addImages(f); } }}
         onBlur={() => { save(); if (text.trim()) setEditing(false); }}
         onKeyDown={e => {
           const el = e.currentTarget;
@@ -425,7 +495,8 @@ export function NotesEditor({ value, onSave, placeholder = "Notes, links, detail
           if (e.key === "Escape") { e.stopPropagation(); save(); setEditing(false); }
         }}
         className="block w-full resize-none bg-transparent p-3 text-[15px] leading-relaxed outline-none placeholder:text-faint" />
-      <p className="px-3 pb-2 text-[11px] text-faint">Lists keep going when you press Enter · Tab indents · Ctrl+B bold, Ctrl+I italic, Ctrl+U underline, Ctrl+K link · colour, size and alignment are on the toolbar</p>
+      {note && <p className="px-3 pb-1 text-[11px] text-danger">{note}</p>}
+      <p className="px-3 pb-2 text-[11px] text-faint">Lists keep going when you press Enter · Tab indents · Ctrl+B bold, Ctrl+I italic, Ctrl+U underline, Ctrl+K link · colour, size and alignment are on the toolbar · drop or paste a picture straight in</p>
     </div>
   );
 }

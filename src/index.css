@@ -128,3 +128,19 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Printing one note, which is also how a PDF is made: everything but the note is hidden, and the
+   colours are kept rather than being dropped to save ink. */
+@media print {
+  body[data-print="note"] * { visibility: hidden; }
+  body[data-print="note"] .print-note, body[data-print="note"] .print-note * { visibility: visible; }
+  body[data-print="note"] .print-note {
+    position: absolute; left: 0; top: 0; width: 100%;
+    border: 0 !important; background: #fff !important; color: #111 !important;
+  }
+  body[data-print="note"] .print-note .no-print { display: none !important; }
+  body[data-print="note"] .print-note img { max-width: 100% !important; break-inside: avoid; }
+  body[data-print="note"] .print-note table { break-inside: avoid; }
+  :root { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  @page { margin: 18mm; }
+}
