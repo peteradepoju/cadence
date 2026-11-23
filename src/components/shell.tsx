@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
-import { Sun, Inbox, CalendarDays, CalendarRange, Timer, Target, NotebookPen, Settings, Plus, Hash, Search, Menu, ChevronDown, ChevronRight, Cloud, CloudOff, RefreshCw, AlertCircle, Star, Archive, CheckCircle2, Blocks } from "lucide-react";
+import { Sun, Inbox, CalendarDays, CalendarRange, Timer, Target, NotebookPen, Settings, Plus, Hash, Search, Menu, ChevronDown, ChevronRight, Cloud, CloudOff, RefreshCw, AlertCircle, Star, Archive, CheckCircle2, Blocks, NotebookPen as NoteIcon } from "lucide-react";
 import { useColl, useSettings } from "../lib/store";
 import { isToday, isOverdue, addProject } from "../lib/actions";
 import { openPalette, openQuickAdd } from "../lib/ui-state";
@@ -19,6 +19,7 @@ const NAV = [
   { to: "/goals", label: "Goals", icon: Target, key: "goals" },
   { to: "/review", label: "Review", icon: NotebookPen, key: "review" },
   { to: "/hub", label: "Hub", icon: Blocks, key: "hub" },
+  { to: "/notes", label: "Notes", icon: NoteIcon, key: "notes" },
 ];
 
 function useCounts() {

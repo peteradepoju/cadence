@@ -87,6 +87,19 @@ export interface Project {
 
 export interface Tag { id: string; name: string; color: string; deleted?: boolean }
 
+/** Somewhere to jot things down. The body is Markdown, like task notes. */
+export interface Note {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[];
+  pinned: boolean;
+  color: string;             // "" = none
+  createdAt: string;
+  updatedAt: string;
+  deleted?: boolean;
+}
+
 /**
  * Work another app is offering, waiting for you to accept it.
  * Shelf items are deliberately not tasks: they have no date of their own and never show on Today,
@@ -264,9 +277,10 @@ export type Collections = {
   settings: Settings;
   files: FileMeta;
   shelf: ShelfItem;
+  notes: Note;
 };
 export type CollName = keyof Collections;
-export const COLLECTIONS: CollName[] = ["tasks", "projects", "tags", "habits", "habitLogs", "goals", "blocks", "sessions", "reviews", "settings", "files", "shelf"];
+export const COLLECTIONS: CollName[] = ["tasks", "projects", "tags", "habits", "habitLogs", "goals", "blocks", "sessions", "reviews", "settings", "files", "shelf", "notes"];
 
 export const PALETTE = ["#4F6F52", "#3E6FD8", "#C8573C", "#B08D4F", "#7E57C2", "#1F8A6E", "#C0487A", "#5B6472", "#D08A2E", "#2F7F9E"];
 

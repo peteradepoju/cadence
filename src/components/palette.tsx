@@ -6,6 +6,7 @@ import { closePalette, openQuickAdd, showShortcuts, useUI } from "../lib/ui-stat
 import { Modal, cx, Dot } from "./ui";
 import { niceDate } from "../lib/dates";
 import { getTheme, setTheme } from "../lib/theme";
+import { noteTitle } from "../pages/notes";
 
 interface Item { id: string; label: string; hint?: string; icon: React.ReactNode; run: () => void; done?: boolean }
 
@@ -18,6 +19,7 @@ export function Palette() {
   const projects = useColl("projects");
   const tags = useColl("tags");
   useEffect(() => { if (palette) { setQ(""); setI(0); } }, [palette]);
+  const notes = useColl("notes");
   const go = (to: string) => () => { nav(to); closePalette(); };
   const items = useMemo<Item[]>(() => {
     const base: Item[] = [
@@ -30,6 +32,7 @@ export function Palette() {
       { id: "goals", label: "Goals", hint: "G G", icon: <Target size={16} />, run: go("/goals") },
       { id: "review", label: "Review", hint: "G R", icon: <NotebookPen size={16} />, run: go("/review") },
       { id: "plan", label: "Plan the week", icon: <CalendarRange size={16} />, run: go("/plan") },
+      { id: "notes", label: "Notes", hint: "G N", icon: <NotebookPen size={16} />, run: go("/notes") },
       { id: "done", label: "Completed", icon: <CheckCircle2 size={16} />, run: go("/completed") },
       { id: "settings", label: "Settings", hint: "G S", icon: <Settings size={16} />, run: go("/settings") },
       { id: "theme", label: "Switch light / dark", icon: <Moon size={16} />, run: () => { const dark = document.documentElement.dataset.theme === "dark" || (getTheme() === "system" && matchMedia("(prefers-color-scheme: dark)").matches); setTheme(dark ? "light" : "dark"); closePalette(); } },
@@ -43,8 +46,10 @@ export function Palette() {
     const match = (text: string) => words.every(w => text.toLowerCase().includes(w));
     const found = tasks.filter(t => match(t.title + " " + t.notes + " " + t.tags.join(" "))).sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 30)
       .map(t => ({ id: "x" + t.id, label: t.title, hint: t.done ? "done" : t.due ? niceDate(t.due) : projects.find(p => p.id === t.projectId)?.name ?? "No project", icon: <CheckCircle2 size={16} className={t.done ? "text-accent" : "text-faint"} />, done: t.done, run: () => { closePalette(); nav(`?task=${t.id}`); } }));
-    return [...base.filter(b => match(b.label)), ...found];
-  }, [q, tasks, projects, tags]);
+    const inNotes = notes.filter(n => match(noteTitle(n) + " " + n.body + " " + n.tags.join(" "))).slice(0, 8)
+      .map(n => ({ id: "n" + n.id, label: noteTitle(n), hint: "Note", icon: <NotebookPen size={16} />, run: go(`/notes?note=${n.id}`) }));
+    return [...base.filter(b => match(b.label)), ...inNotes, ...found];
+  }, [q, tasks, projects, tags, notes]);
 
   return (
     <>
@@ -72,7 +77,7 @@ export function Palette() {
       </Modal>
       <Modal open={shortcuts} onClose={() => showShortcuts(false)} title="Keyboard shortcuts">
         <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-          {[["Q or N", "Add a task"], ["⌘K or /", "Search and jump"], ["G then T", "Today"], ["G then I", "Unsorted"], ["G then U", "Upcoming"], ["G then C", "Calendar"], ["G then F", "Focus"], ["G then G", "Goals"], ["G then R", "Review"], ["G then S", "Settings"], ["Esc", "Close"], ["?", "This list"]].map(([k, v]) => (
+          {[["Q or N", "Add a task"], ["⌘K or /", "Search and jump"], ["G then T", "Today"], ["G then I", "Unsorted"], ["G then U", "Upcoming"], ["G then C", "Calendar"], ["G then F", "Focus"], ["G then G", "Goals"], ["G then R", "Review"], ["G then N", "Notes"], ["G then S", "Settings"], ["Esc", "Close"], ["?", "This list"]].map(([k, v]) => (
             <div key={k} className="contents"><kbd className="font-mono text-xs text-muted">{k}</kbd><span>{v}</span></div>
           ))}
         </div>

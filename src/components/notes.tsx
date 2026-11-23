@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bold, Italic, Strikethrough, Heading, List, ListOrdered, ListChecks, Quote, Link2, Code, Pencil, Eye } from "lucide-react";
+import { Bold, Italic, Underline, Highlighter, Strikethrough, Heading, List, ListOrdered, ListChecks, Quote, Link2, Code, Table, Pencil, Eye } from "lucide-react";
 import { cx } from "./ui";
 
 // Task notes: plain Markdown underneath (so they stay readable in Google Tasks and in exports),
@@ -11,7 +11,7 @@ const SAFE_URL = /^(https?:\/\/|mailto:|tel:)/i;
 function inline(text: string, key = "i"): ReactNode[] {
   const out: ReactNode[] = [];
   // order matters: code first, then links, then emphasis
-  const re = /(`[^`]+`)|(\[([^\]]+)\]\(([^)\s]+)\))|(\*\*([^*]+)\*\*)|(__([^_]+)__)|(~~([^~]+)~~)|(\*([^*\s][^*]*)\*)|(\b_([^_\s][^_]*)_\b)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  const re = /(`[^`]+`)|(\[([^\]]+)\]\(([^)\s]+)\))|(\*\*([^*]+)\*\*)|(__([^_]+)__)|(~~([^~]+)~~)|(\+\+([^+]+)\+\+)|(==([^=]+)==)|(\*([^*\s][^*]*)\*)|(\b_([^_\s][^_]*)_\b)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
   let last = 0, m: RegExpExecArray | null, n = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
@@ -21,9 +21,11 @@ function inline(text: string, key = "i"): ReactNode[] {
     else if (m[5]) out.push(<strong key={k}>{inline(m[6], k)}</strong>);
     else if (m[7]) out.push(<strong key={k}>{inline(m[8], k)}</strong>);
     else if (m[9]) out.push(<s key={k}>{inline(m[10], k)}</s>);
-    else if (m[11]) out.push(<em key={k}>{inline(m[12], k)}</em>);
-    else if (m[13]) out.push(<em key={k}>{inline(m[14], k)}</em>);
-    else if (m[15]) out.push(<a key={k} href={m[15]} target="_blank" rel="noreferrer" className="text-accent-strong underline underline-offset-2 break-all">{m[15]}</a>);
+    else if (m[11]) out.push(<u key={k}>{inline(m[12], k)}</u>);
+    else if (m[13]) out.push(<mark key={k} className="rounded bg-[var(--warning)]/35 px-0.5 text-fg">{inline(m[14], k)}</mark>);
+    else if (m[15]) out.push(<em key={k}>{inline(m[16], k)}</em>);
+    else if (m[17]) out.push(<em key={k}>{inline(m[18], k)}</em>);
+    else if (m[19]) out.push(<a key={k} href={m[19]} target="_blank" rel="noreferrer" className="text-accent-strong underline underline-offset-2 break-all">{m[19]}</a>);
     last = re.lastIndex;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -55,6 +57,24 @@ export function Markdown({ text, onToggle }: { text: string; onToggle?: (line: n
       i++; continue;
     }
     if (/^(-{3,}|\*{3,})\s*$/.test(line)) { blocks.push(<hr key={i} className="border-border my-1" />); i++; continue; }
+    // A table: a header row, a row of dashes, then the body.
+    if (/\|/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]) && /\|/.test(lines[i + 1])) {
+      const cells = (l: string) => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim());
+      const head = cells(line);
+      const align: ("left" | "center" | "right")[] = cells(lines[i + 1]).map(c => (/^:-+:$/.test(c) ? "center" : /-+:$/.test(c) ? "right" : "left"));
+      i += 2;
+      const body: string[][] = [];
+      while (i < lines.length && /\|/.test(lines[i]) && lines[i].trim()) body.push(cells(lines[i++]));
+      blocks.push(
+        <div key={i} className="overflow-x-auto">
+          <table className="w-full border-collapse text-[14px]">
+            <thead><tr>{head.map((h, k) => <th key={k} style={{ textAlign: align[k] ?? "left" }} className="border border-border bg-surface-2 px-2 py-1 font-medium">{inline(h, `th${i}-${k}`)}</th>)}</tr></thead>
+            <tbody>{body.map((row, r) => <tr key={r}>{head.map((_, k) => <td key={k} style={{ textAlign: align[k] ?? "left" }} className="border border-border px-2 py-1 align-top">{inline(row[k] ?? "", `td${i}-${r}-${k}`)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
     if (/^>\s?/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^>\s?/.test(lines[i])) body.push(lines[i++].replace(/^>\s?/, ""));
@@ -89,7 +109,8 @@ export function Markdown({ text, onToggle }: { text: string; onToggle?: (line: n
       continue;
     }
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !LIST.test(lines[i]) && !/^(#{1,3}\s|>|```|-{3,}\s*$)/.test(lines[i])) para.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !LIST.test(lines[i]) && !/^(#{1,3}\s|>|```|-{3,}\s*$)/.test(lines[i])
+           && !(/\|/.test(lines[i]) && i + 1 < lines.length && /\|/.test(lines[i + 1]) && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]))) para.push(lines[i++]);
     blocks.push(<p key={i} className="whitespace-pre-wrap break-words">{para.map((p, k) => <span key={k}>{k > 0 && "\n"}{inline(p, `p${i}-${k}`)}</span>)}</p>);
   }
   return <div className="space-y-2 text-[15px] leading-relaxed">{blocks}</div>;
@@ -103,7 +124,7 @@ export function toggleCheck(text: string, line: number): string {
 }
 
 // ── Editing ────────────────────────────────────────────────────────────────
-type Act = "bold" | "italic" | "strike" | "code" | "h" | "ul" | "ol" | "check" | "quote" | "link";
+type Act = "bold" | "italic" | "underline" | "mark" | "strike" | "code" | "h" | "ul" | "ol" | "check" | "quote" | "link" | "table";
 
 export function applyFormat(value: string, start: number, end: number, act: Act): { value: string; start: number; end: number } {
   const wrap = (l: string, r = l, placeholder = "text") => {
@@ -114,6 +135,14 @@ export function applyFormat(value: string, start: number, end: number, act: Act)
   if (act === "bold") return wrap("**");
   if (act === "italic") return wrap("*");
   if (act === "strike") return wrap("~~");
+  if (act === "underline") return wrap("++");
+  if (act === "mark") return wrap("==");
+  if (act === "table") {
+    const ls0 = value.lastIndexOf("\n", start - 1) + 1;
+    const lead = start > ls0 || !value.slice(ls0, start).trim() ? "" : "\n";
+    const t = `${lead}\n| Column | Column |\n| --- | --- |\n|  |  |\n`;
+    return { value: value.slice(0, start) + t + value.slice(end), start: start + t.indexOf("Column"), end: start + t.indexOf("Column") + 6 };
+  }
   if (act === "code") return wrap("`");
   if (act === "link") {
     const sel = value.slice(start, end) || "link";
@@ -157,6 +186,8 @@ export function continueList(value: string, pos: number): { value: string; pos: 
 const TOOLS: { act: Act; icon: ReactNode; label: string; key?: string }[] = [
   { act: "bold", icon: <Bold size={15} />, label: "Bold (Ctrl+B)", key: "b" },
   { act: "italic", icon: <Italic size={15} />, label: "Italic (Ctrl+I)", key: "i" },
+  { act: "underline", icon: <Underline size={15} />, label: "Underline (Ctrl+U)", key: "u" },
+  { act: "mark", icon: <Highlighter size={15} />, label: "Highlight" },
   { act: "strike", icon: <Strikethrough size={15} />, label: "Strike through" },
   { act: "h", icon: <Heading size={15} />, label: "Heading" },
   { act: "ul", icon: <List size={15} />, label: "Bullet list" },
@@ -165,6 +196,7 @@ const TOOLS: { act: Act; icon: ReactNode; label: string; key?: string }[] = [
   { act: "quote", icon: <Quote size={15} />, label: "Quote" },
   { act: "code", icon: <Code size={15} />, label: "Code" },
   { act: "link", icon: <Link2 size={15} />, label: "Link (Ctrl+K)", key: "k" },
+  { act: "table", icon: <Table size={15} />, label: "Table" },
 ];
 
 /** The notes box: formatted when you're reading it, a Markdown editor with a toolbar when you're writing. */
@@ -231,7 +263,7 @@ export function NotesEditor({ value, onSave, placeholder = "Notes, links, detail
           if (e.key === "Escape") { e.stopPropagation(); save(); setEditing(false); }
         }}
         className="block w-full resize-none bg-transparent p-3 text-[15px] leading-relaxed outline-none placeholder:text-faint" />
-      <p className="px-3 pb-2 text-[11px] text-faint">Lists keep going when you press Enter · Tab indents · Ctrl+B bold, Ctrl+I italic, Ctrl+K link</p>
+      <p className="px-3 pb-2 text-[11px] text-faint">Lists keep going when you press Enter · Tab indents · Ctrl+B bold, Ctrl+I italic, Ctrl+U underline, Ctrl+K link</p>
     </div>
   );
 }
