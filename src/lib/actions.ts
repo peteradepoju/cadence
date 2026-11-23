@@ -11,9 +11,29 @@ export function addTask(p: Partial<Task> & { title: string }): Task {
   const siblings = all("tasks").filter(t => t.projectId === (p.projectId ?? null) && t.parentId === (p.parentId ?? null) && !t.done);
   const order = p.order ?? (siblings.length ? Math.max(...siblings.map(t => t.order)) + 1 : Date.now());
   const project = p.projectId ? get("projects", p.projectId) : undefined;
-  const column = p.column ?? (project ? project.columns.find(c => c.kind === "todo")?.id ?? null : null);
+  const column = p.column ?? (project ? startingColumn(project, p).id ?? null : null);
   for (const tag of p.tags ?? []) ensureTag(tag);
   return create("tasks", newTask({ ...p, reminders, order, column }, DEVICE));
+}
+
+/**
+ * Which column a new task starts in.
+ *
+ * A board usually has somewhere things wait (a backlog) and somewhere things are actually lined up
+ * for now. A task you give today's date is lined up by definition, so it belongs in the second
+ * one, not at the bottom of the backlog you'd have to drag it out of. Cadence picks the column
+ * named "To do" for those, and falls back to the first not-started column for everything else —
+ * which is what a board with only the default columns has anyway.
+ */
+export function startingColumn(project: Project, p: Partial<Task>): { id: string | null; why: "today" | "default" } {
+  const firstTodo = project.columns.find(c => c.kind === "todo") ?? project.columns[0];
+  const t = today();
+  const forNow = (!!p.due && p.due <= t) || (!!p.plannedFor && p.plannedFor <= t);
+  if (forNow) {
+    const named = project.columns.find(c => /^to[\s-]*do$/i.test(c.name.trim()));
+    if (named && named.id !== firstTodo?.id) return { id: named.id, why: "today" };
+  }
+  return { id: firstTodo?.id ?? null, why: "default" };
 }
 
 export function ensureTag(name: string) {
