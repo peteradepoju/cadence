@@ -15,6 +15,9 @@
   --accent: #4F7A5A; --accent-soft: rgba(79, 122, 90, .12); --accent-strong: #3B5F45;
   --p1: #C8573C; --p2: #C98A2B; --p3: #3E6FD8;
   --success: #3F7F55; --danger: #C0392B; --warning: #C98A2B;
+  /* Text colours you can pick in a note. Readable on paper; a lighter set is used on dark. */
+  --ink-red: #C0392B; --ink-orange: #C2660F; --ink-amber: #9A7312; --ink-green: #3F7F55;
+  --ink-teal: #11776B; --ink-blue: #2A5FC4; --ink-purple: #6D44B8; --ink-pink: #B03A6E; --ink-grey: #6F6C7A;
   --shadow: 0 1px 2px rgba(23, 22, 28, .04), 0 6px 24px rgba(23, 22, 28, .06);
   --shadow-lg: 0 12px 48px rgba(23, 22, 28, .18);
   color-scheme: light;
@@ -26,6 +29,8 @@
     --accent: #7FB08C; --accent-soft: rgba(127, 176, 140, .14); --accent-strong: #9CC7A7;
     --p1: #EA8A70; --p2: #E3AE5A; --p3: #7DA2F0;
     --success: #6FBF8A; --danger: #EF7A6C; --warning: #E3AE5A;
+    --ink-red: #EF8477; --ink-orange: #E8A766; --ink-amber: #E3C45A; --ink-green: #7FC795;
+    --ink-teal: #66C9BC; --ink-blue: #8FB2F5; --ink-purple: #B79BEE; --ink-pink: #EE8FB6; --ink-grey: #A6A2B4;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 24px rgba(0, 0, 0, .25);
     --shadow-lg: 0 12px 48px rgba(0, 0, 0, .5);
     color-scheme: dark;
@@ -37,6 +42,8 @@
   --accent: #7FB08C; --accent-soft: rgba(127, 176, 140, .14); --accent-strong: #9CC7A7;
   --p1: #EA8A70; --p2: #E3AE5A; --p3: #7DA2F0;
   --success: #6FBF8A; --danger: #EF7A6C; --warning: #E3AE5A;
+  --ink-red: #EF8477; --ink-orange: #E8A766; --ink-amber: #E3C45A; --ink-green: #7FC795;
+  --ink-teal: #66C9BC; --ink-blue: #8FB2F5; --ink-purple: #B79BEE; --ink-pink: #EE8FB6; --ink-grey: #A6A2B4;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 24px rgba(0, 0, 0, .25);
   --shadow-lg: 0 12px 48px rgba(0, 0, 0, .5);
   color-scheme: dark;

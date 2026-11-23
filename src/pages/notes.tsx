@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Copy, Download, FileText, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pin, PinOff, Plus, Search, Trash2, X } from "lucide-react";
 import { Page } from "../components/shell";
-import { NotesEditor } from "../components/notes";
+import { NotesEditor, plainText } from "../components/notes";
 import { Button, Empty, IconBtn, MenuItem, PageHeader, Popover, cx, toast, useConfirm, useIsMobile } from "../components/ui";
 import { TagChip } from "../components/pickers";
 import { ensureTag } from "../lib/actions";
@@ -87,7 +87,7 @@ export function NotesPage() {
                     </div>
                     <div className="mt-0.5 truncate text-xs text-faint">
                       {niceDate(n.updatedAt.slice(0, 10))}
-                      {n.body.trim() ? ` · ${n.body.replace(/[#*>`_~+=|-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)}` : ""}
+                      {plainText(n.body) ? ` · ${plainText(n.body).slice(0, 60)}` : ""}
                     </div>
                   </button>
                 ))}

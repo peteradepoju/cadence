@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applyFormat, continueList, toggleCheck } from "../components/notes";
+import { applyFormat, continueList, plainText, toggleCheck } from "../components/notes";
 
-const run = (text: string, start: number, end: number, act: Parameters<typeof applyFormat>[3]) => applyFormat(text, start, end, act);
+const run = (text: string, start: number, end: number, act: Parameters<typeof applyFormat>[3], arg?: string) => applyFormat(text, start, end, act, arg);
 
 describe("the writing toolbar", () => {
   it("wraps the selection in the right marks", () => {
@@ -81,5 +81,75 @@ describe("checklists", () => {
   });
   it("only touches the line you ticked", () => {
     expect(toggleCheck("- [ ] a\n- [ ] b", 1)).toBe("- [ ] a\n- [x] b");
+  });
+});
+
+describe("colour, size and alignment", () => {
+  it("colours the selection", () => {
+    const r = run("hello world", 0, 5, "ink", "red");
+    expect(r.value).toBe("[hello]{red} world");
+    expect(r.value.slice(r.start, r.end)).toBe("hello");
+  });
+
+  it("sizes the selection", () => {
+    expect(run("hello", 0, 5, "size", "large").value).toBe("[hello]{large}");
+  });
+
+  it("changes a span in place instead of nesting a second one", () => {
+    const red = run("hello world", 0, 5, "ink", "red").value;        // [hello]{red} world
+    const both = run(red, 1, 6, "size", "large").value;
+    expect(both).toBe("[hello]{red large} world");
+    // ...and swapping the colour keeps the size
+    expect(run(both, 1, 6, "ink", "blue").value).toBe("[hello]{large blue} world");
+  });
+
+  it("takes a colour off, and removes the span once nothing is left", () => {
+    const red = run("hello", 0, 5, "ink", "red").value;
+    expect(run(red, 1, 6, "ink", "none").value).toBe("hello");
+  });
+
+  it("ignores a colour it doesn't know rather than mangling the note", () => {
+    const r = run("hi", 0, 2, "ink", "chartreuse");
+    expect(r.value).toBe("[hi]{chartreuse}"); // written, but renders as plain text
+  });
+
+  it("wraps a paragraph in an alignment block", () => {
+    const r = run("hello", 0, 5, "align", "center");
+    expect(r.value).toBe("::: center\nhello\n:::");
+  });
+
+  it("swaps the side without stacking blocks", () => {
+    const centred = run("hello", 0, 5, "align", "center").value;
+    expect(run(centred, 12, 12, "align", "right").value).toBe("::: right\nhello\n:::");
+  });
+
+  it("takes the block off when you choose left", () => {
+    const centred = run("hello", 0, 5, "align", "center").value;
+    expect(run(centred, 12, 12, "align", "left").value).toBe("hello");
+  });
+
+  it("does nothing when you choose left on unaligned text", () => {
+    expect(run("hello", 0, 5, "align", "left").value).toBe("hello");
+  });
+
+  it("takes the whole paragraph, not just the selected word", () => {
+    const text = "one two\nthree four";
+    expect(run(text, 0, 3, "align", "center").value).toBe("::: center\none two\nthree four\n:::");
+  });
+});
+
+describe("the plain words of a note", () => {
+  it("drops the formatting a preview shouldn't show", () => {
+    const md = "::: center\n# Launch\n**bold** and [red words]{red} and ++under++\n:::";
+    expect(plainText(md)).toBe("Launch bold and red words and under");
+  });
+  it("keeps the words of a link, not its address", () => {
+    expect(plainText("See [the docs](https://example.com) now")).toBe("See the docs now");
+  });
+  it("drops checkboxes but keeps the item", () => {
+    expect(plainText("- [ ] Ship it\n- [x] Done")).toBe("Ship it Done");
+  });
+  it("leaves ordinary words alone", () => {
+    expect(plainText("Call Mum about the car")).toBe("Call Mum about the car");
   });
 });
