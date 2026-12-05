@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Sun, Inbox as InboxIcon, Sparkles, Loader2, MoonStar, Hash, CheckCircle2, Plus, Archive as ArchiveIcon } from "lucide-react";
+import { Sun, Inbox as InboxIcon, Sparkles, Loader2, MoonStar, Hash, CheckCircle2, Plus, Archive as ArchiveIcon, History, ArrowRight, Undo2 } from "lucide-react";
 import { Page } from "../components/shell";
 import { TaskList } from "../components/task-list";
 import { TaskRow } from "../components/task-row";
 import { Button, Empty, PageHeader, Section, toast, cx, Dot } from "../components/ui";
 import { MiniMonth } from "../components/pickers";
-import { byDue, byOrder, byPriority, carryForward, isOverdue } from "../lib/actions";
+import { byDue, byOrder, byPriority, carryForward } from "../lib/actions";
+import { backlog, keepAfterTidy, tidyBacklog, undoTidy } from "../lib/backlog";
 import { addDays, DAY_LONG, dayOfWeek, longDate, niceDate, today, niceTime } from "../lib/dates";
 import { useColl, useSettings, put, all, create } from "../lib/store";
 import { aiReady, planDay } from "../lib/ai";
@@ -27,7 +28,7 @@ export function Today() {
   const nav = useNavigate();
   const t = today();
   const [planning, setPlanning] = useState(false);
-  const overdue = tasks.filter(x => !x.parentId && isOverdue(x)).sort(byDue);
+  const waiting = backlog(tasks, t).length;
   const todays = tasks.filter(x => !x.parentId && !x.done && ((x.due === t) || (!x.due && x.plannedFor && x.plannedFor <= t) || (x.due && x.due > t && x.plannedFor && x.plannedFor <= t))).sort(byDue);
   const doneToday = tasks.filter(x => x.done && x.doneAt && x.doneAt.slice(0, 10) === t && !x.parentId);
   const todayBlocks = blocks.filter(b => b.date === t).sort((a, b) => a.start.localeCompare(b.start));
@@ -37,7 +38,7 @@ export function Today() {
   const doPlan = async () => {
     setPlanning(true);
     try {
-      const list = [...overdue, ...todays];
+      const list = todays;
       const r = await planDay({ date: t, tasks: list, busy: todayBlocks.map(b => ({ start: b.start, end: b.end, title: b.title })) });
       for (const b of r.blocks) {
         const task = list.find(x => x.id === b.taskId);
@@ -51,8 +52,8 @@ export function Today() {
 
   return (
     <Page>
-      <PageHeader eyebrow={longDate(t)} title={greeting(s.name)} sub={todays.length + overdue.length === 0 ? (doneToday.length ? `${doneToday.length} done today. Nicely done.` : "A clear day.") : `${todays.length + overdue.length} to do${doneToday.length ? ` · ${doneToday.length} done` : ""}`}>
-        {aiReady() && (todays.length + overdue.length > 0) && <Button size="sm" variant="soft" onClick={doPlan} disabled={planning}>{planning ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Plan my day</Button>}
+      <PageHeader eyebrow={longDate(t)} title={greeting(s.name)} sub={todays.length === 0 ? (doneToday.length ? `${doneToday.length} done today. Nicely done.` : "A clear day.") : `${todays.length} to do${doneToday.length ? ` · ${doneToday.length} done` : ""}`}>
+        {aiReady() && todays.length > 0 && <Button size="sm" variant="soft" onClick={doPlan} disabled={planning}>{planning ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Plan my day</Button>}
         <Button size="sm" onClick={() => nav("/review")}><MoonStar size={14} /> End the day</Button>
       </PageHeader>
 
@@ -69,22 +70,20 @@ export function Today() {
         </Section>
       )}
 
-      {overdue.length > 0 && (
-        <Section title={<span className="text-danger">Overdue</span>} right={
-          <div className="flex gap-1">
-            <Button size="sm" variant="ghost" onClick={() => { const ids = overdue.map(x => x.id); carryForward(ids, t); toast(`Moved ${ids.length} to today`, { action: { label: "Undo", run: () => overdue.forEach(o => put("tasks", o.id, { due: o.due })) } }); }}>Move to today</Button>
-          </div>
-        }>
-          <TaskList tasks={overdue} sortable={false} />
-        </Section>
+      {waiting > 0 && (
+        <button onClick={() => nav("/backlogs")} className="mb-5 flex w-full items-center gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-left text-sm hover:bg-surface-2">
+          <History size={16} className="text-muted" />
+          <span className="flex-1">{waiting} {waiting === 1 ? "task is" : "tasks are"} waiting in Backlogs</span>
+          <ArrowRight size={15} className="text-muted" />
+        </button>
       )}
 
       <Section title="Today">
-        <TaskList tasks={todays} sortable={false} addDefaults={{ due: t }} empty={!overdue.length && <Empty icon={<Sun size={28} />} title="Nothing due today">Add something, or pick from below.</Empty>} />
+        <TaskList tasks={todays} sortable={false} addDefaults={{ due: t }} empty={<Empty icon={<Sun size={28} />} title="Nothing due today">Add something, or pick from below.</Empty>} />
       </Section>
 
       {room > 0 && suggestions.length > 0 && (
-        <Section title="Could do today" right={<span className="text-xs text-faint">from Unsorted and projects</span>}>
+        <Section title="Could do today" right={<span className="text-xs text-faint">from No project and projects</span>}>
           {suggestions.slice(0, room + 1).map(x => (
             <div key={x.id} className="flex items-center">
               <div className="flex-1 min-w-0"><TaskRow task={x} /></div>
@@ -103,14 +102,59 @@ export function Today() {
   );
 }
 
-export function Unsorted() {
+/** Tasks whose day has passed. You can pick one up any time; when there are too many, Cadence moves some on. */
+export function Backlogs() {
+  const tasks = useColl("tasks");
+  const s = useSettings();
+  const t = today();
+  const items = backlog(tasks, t);
+  const [busy, setBusy] = useState(false);
+  const last = s.backlogLast;
+  const recent = last && last.moved.length > 0 && last.day >= addDays(t, -3) ? last : null;
+  const tidy = async () => {
+    setBusy(true);
+    try {
+      const run = await tidyBacklog({ keep: keepAfterTidy(s.backlogLimit) });
+      toast(run?.moved.length ? `Moved ${run.moved.length} to later days` : "Nothing to move", { sub: run?.note });
+    } catch (e) { toast(aiProblem(e), { tone: "error" }); }
+    setBusy(false);
+  };
+  return (
+    <Page>
+      <PageHeader title="Backlogs" sub={items.length ? `${items.length} waiting. Their day passed; do one now, or give it a new day.${s.backlogAuto ? ` Over ${s.backlogLimit}, Cadence moves some to later days for you.` : ""}` : "Tasks whose day has passed wait here."}>
+        {items.length > keepAfterTidy(s.backlogLimit) && <Button size="sm" variant="soft" onClick={tidy} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Reschedule for me</Button>}
+        {items.length > 0 && <Button size="sm" onClick={() => { const ids = items.map(x => x.id); const was = items.map(x => [x.id, x.due] as const); carryForward(ids, t); toast(`Moved ${ids.length} to today`, { action: { label: "Undo", run: () => was.forEach(([id, due]) => put("tasks", id, { due })) } }); }}>Move all to today</Button>}
+      </PageHeader>
+      {recent && (
+        <div className="card p-4 mb-5">
+          <div className="flex items-start gap-2">
+            <Sparkles size={16} className="mt-0.5 text-accent" />
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium">{recent.by === "ai" ? "Your AI" : "Cadence"} moved {recent.moved.length} {recent.moved.length === 1 ? "task" : "tasks"} to later days{recent.day === t ? " today" : ` on ${niceDate(recent.day)}`}</div>
+              {recent.note && <p className="text-xs text-muted mt-0.5">{recent.note}</p>}
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => { const n = undoTidy(); toast(n ? `Put ${n} back in Backlogs` : "Nothing to put back"); }}><Undo2 size={14} /> Undo</Button>
+          </div>
+          <div className="mt-2 pl-6 space-y-0.5">
+            {recent.moved.slice(0, 30).map(m => <div key={m.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{m.title}</span><span className="text-muted tabular">{niceDate(m.to)}</span></div>)}
+            {recent.moved.length > 30 && <div className="text-xs text-faint">and {recent.moved.length - 30} more</div>}
+          </div>
+        </div>
+      )}
+      <TaskList tasks={items} sortable={false} empty={<Empty icon={<History size={28} />} title="Nothing waiting">When a task's day passes before it's done, it waits here.</Empty>} />
+    </Page>
+  );
+}
+
+/** Tasks that aren't in any project. */
+export function NoProject() {
   const tasks = useColl("tasks");
   const open = tasks.filter(t => !t.projectId && !t.parentId && !t.done).sort(byOrder);
   const done = tasks.filter(t => !t.projectId && !t.parentId && t.done);
   return (
     <Page>
-      <PageHeader title="Unsorted" sub="Tasks that aren’t in a project yet. Give one a project, a date, or just do it." />
-      <TaskList tasks={open} addDefaults={{}} completed={done} hideProject empty={<Empty icon={<InboxIcon size={28} />} title="Nothing unsorted">Press Q anywhere to capture a thought.</Empty>} />
+      <PageHeader title="No project" sub="Tasks that aren’t in a project yet. Give one a project, a date, or just do it." />
+      <TaskList tasks={open} addDefaults={{}} completed={done} hideProject empty={<Empty icon={<InboxIcon size={28} />} title="Nothing here">Press Q anywhere to capture a thought.</Empty>} />
     </Page>
   );
 }
@@ -132,9 +176,9 @@ export function Upcoming() {
         <Button size="sm" variant="soft" onClick={() => nav("/plan")}><Sparkles size={14} /> Plan the week</Button>
       </PageHeader>
       {dated.some(x => x.due! < t) && (
-        <Section title={<span className="text-danger">Overdue</span>}>
-          <TaskList tasks={dated.filter(x => x.due! < t).sort(byDue)} sortable={false} />
-        </Section>
+        <button onClick={() => nav("/backlogs")} className="mb-5 flex w-full items-center gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-left text-sm hover:bg-surface-2">
+          <History size={16} className="text-muted" /><span className="flex-1">{dated.filter(x => x.due! < t).length} overdue, waiting in Backlogs</span><ArrowRight size={15} className="text-muted" />
+        </button>
       )}
       <div className="hidden md:block float-right ml-6 w-[260px] card p-1 sticky top-6">
         <MiniMonth value={null} marks={marks} onPick={d => document.getElementById(`day-${d}`)?.scrollIntoView({ behavior: "smooth", block: "start" }) ?? nav(`/calendar?date=${d}`)} />

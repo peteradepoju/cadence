@@ -5,7 +5,9 @@ import { ConfirmProvider, Toaster, toast } from "./components/ui";
 import { TaskDrawer } from "./components/task-drawer";
 import { QuickAddModal } from "./components/quick-add";
 import { Palette } from "./components/palette";
-import { Today, Unsorted, Upcoming, TagPage, CompletedPage, ArchivePage, rollPlanned } from "./pages/lists";
+import { autoTidy } from "./lib/backlog";
+import { autoPlanHub } from "./lib/hub/auto";
+import { Today, Backlogs, NoProject, Upcoming, TagPage, CompletedPage, ArchivePage, rollPlanned } from "./pages/lists";
 import { HubPage } from "./pages/hub";
 import { NotesPage } from "./pages/notes";
 import { ProjectPage } from "./pages/project";
@@ -38,7 +40,7 @@ function Keys() {
       const k = e.key.toLowerCase();
       if (Date.now() - g < 1200) {
         g = 0;
-        const to = { t: "/today", i: "/inbox", u: "/upcoming", c: "/calendar", f: "/focus", g: "/goals", r: "/review", s: "/settings", p: "/plan", h: "/hub", n: "/notes" }[k];
+        const to = { t: "/today", b: "/backlogs", i: "/unsorted", u: "/upcoming", c: "/calendar", f: "/focus", g: "/goals", r: "/review", s: "/settings", p: "/plan", h: "/hub", n: "/notes" }[k];
         if (to) { e.preventDefault(); nav(to); }
         return;
       }
@@ -62,12 +64,24 @@ function Wiring() {
       try { if (Notification.permission === "granted" && document.visibilityState !== "visible") new Notification(mode === "focus" ? "Focus round done" : "Break's over", { body: mode === "focus" ? "Take a short break." : "Time to focus." }); } catch {}
     });
     rollPlanned();
+    // By itself: the hub plans your apps' work (every few hours at most), then, once a day, a backlog
+    // grown past your limit is moved on. In that order, so the backlog sees the days the hub filled.
+    let auto: Promise<void> | null = null;
+    const autopilot = () => {
+      auto ??= (async () => {
+        await autoPlanHub(run => toast(`Planned ${run.added.length} from your apps`, { sub: run.note || undefined, action: { label: "See", run: () => nav("/hub") }, ms: 9000 }));
+        await autoTidy(run => toast(`Backlogs was full: moved ${run.moved.length} to later days`, { sub: run.note, action: { label: "See", run: () => nav("/backlogs") }, ms: 9000 }));
+      })().finally(() => { auto = null; });
+    };
+    const first = setTimeout(autopilot, 6000);
+    const onVis = () => { if (document.visibilityState === "visible") autopilot(); };
+    document.addEventListener("visibilitychange", onVis);
     // The installed app's "Add task" shortcut opens /today?add=1.
     if (new URLSearchParams(location.search).get("add") === "1") { openQuickAdd(); history.replaceState(null, "", location.pathname); }
     // From the service worker: a notification was tapped.
     const onMsg = (e: MessageEvent) => { if (e.data?.type === "open" && typeof e.data.url === "string") nav(e.data.url.replace(import.meta.env.BASE_URL, "/")); };
     navigator.serviceWorker?.addEventListener("message", onMsg);
-    return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
+    return () => { navigator.serviceWorker?.removeEventListener("message", onMsg); clearTimeout(first); document.removeEventListener("visibilitychange", onVis); };
   }, [nav]);
   return null;
 }
@@ -83,8 +97,9 @@ export default function App() {
             <Route path="/" element={<Navigate to="/today" replace />} />
             <Route path="/today" element={<Today />} />
             {/* /inbox is kept: older bookmarks and links from other apps still point at it. */}
-            <Route path="/inbox" element={<Unsorted />} />
-            <Route path="/unsorted" element={<Unsorted />} />
+            <Route path="/backlogs" element={<Backlogs />} />
+            <Route path="/inbox" element={<Navigate to="/backlogs" replace />} />
+            <Route path="/unsorted" element={<NoProject />} />
             <Route path="/hub" element={<HubPage />} />
             <Route path="/notes" element={<NotesPage />} />
             <Route path="/upcoming" element={<Upcoming />} />

@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
-import { Sun, Inbox, CalendarDays, CalendarRange, Timer, Target, NotebookPen, Settings, Plus, Hash, Search, Menu, ChevronDown, ChevronRight, Cloud, CloudOff, RefreshCw, AlertCircle, Star, Archive, CheckCircle2, Blocks, NotebookPen as NoteIcon } from "lucide-react";
+import { Sun, Inbox, History, CalendarDays, CalendarRange, Timer, Target, NotebookPen, Settings, Plus, Hash, Search, Menu, ChevronDown, ChevronRight, Cloud, CloudOff, RefreshCw, AlertCircle, Star, Archive, CheckCircle2, Blocks, NotebookPen as NoteIcon } from "lucide-react";
 import { useColl, useSettings } from "../lib/store";
 import { isToday, isOverdue, addProject } from "../lib/actions";
+import { inBacklog } from "../lib/backlog";
 import { openPalette, openQuickAdd } from "../lib/ui-state";
 import { useSync, syncNow } from "../lib/sync";
 import { connect, useGoogle } from "../lib/google";
@@ -12,7 +13,8 @@ import { pad } from "../lib/dates";
 
 const NAV = [
   { to: "/today", label: "Today", icon: Sun, key: "today" },
-  { to: "/inbox", label: "Unsorted", icon: Inbox, key: "inbox" },
+  { to: "/backlogs", label: "Backlogs", icon: History, key: "backlogs" },
+  { to: "/unsorted", label: "No project", icon: Inbox, key: "inbox" },
   { to: "/upcoming", label: "Upcoming", icon: CalendarRange, key: "upcoming" },
   { to: "/calendar", label: "Calendar", icon: CalendarDays, key: "calendar" },
   { to: "/focus", label: "Focus", icon: Timer, key: "focus" },
@@ -26,8 +28,8 @@ function useCounts() {
   const tasks = useColl("tasks");
   const shelf = useColl("shelf");
   return {
-    today: tasks.filter(t => !t.parentId && isToday(t)).length,
-    overdue: tasks.filter(t => !t.parentId && isOverdue(t)).length,
+    today: tasks.filter(t => !t.parentId && isToday(t) && !isOverdue(t)).length,
+    backlog: tasks.filter(t => inBacklog(t)).length,
     inbox: tasks.filter(t => !t.done && !t.projectId && !t.parentId).length,
     hub: shelf.filter(s => !s.decidedAt).length,
   };
@@ -100,7 +102,8 @@ function Sidebar() {
         {NAV.map(n => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => link(isActive)}>
             <n.icon size={17} strokeWidth={1.8} /> <span className="flex-1">{n.label}</span>
-            {n.key === "today" && counts.today > 0 && <span className={cx("text-xs tabular", counts.overdue ? "text-danger" : "text-faint")}>{counts.today}</span>}
+            {n.key === "today" && counts.today > 0 && <span className="text-xs tabular text-faint">{counts.today}</span>}
+            {n.key === "backlogs" && counts.backlog > 0 && <span className="text-xs tabular text-faint">{counts.backlog}</span>}
             {n.key === "inbox" && counts.inbox > 0 && <span className="text-xs tabular text-faint">{counts.inbox}</span>}
             {n.key === "hub" && counts.hub > 0 && <span className="text-xs tabular text-faint">{counts.hub}</span>}
           </NavLink>
@@ -172,14 +175,14 @@ function MobileNav() {
       </button>
       <nav className="md:hidden fixed z-30 inset-x-0 bottom-0 border-t border-border bg-bg/95 backdrop-blur safe-bottom flex">
         {tab("/today", "Today", Sun, counts.today)}
-        {tab("/inbox", "Unsorted", Inbox, counts.inbox)}
+        {tab("/backlogs", "Backlogs", History, counts.backlog)}
         {tab("/calendar", "Calendar", CalendarDays)}
         {tab("/goals", "Goals", Target)}
         <button onClick={() => setMore(true)} className="flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1 text-[11px] text-muted"><Menu size={21} strokeWidth={1.8} />More</button>
       </nav>
       <Modal open={more} onClose={() => setMore(false)} title="Cadence">
         <div className="grid grid-cols-3 gap-2 mb-4">
-          {[...NAV.filter(n => !["today", "inbox", "calendar", "goals"].includes(n.key)), { to: "/completed", label: "Completed", icon: CheckCircle2 }, { to: "/settings", label: "Settings", icon: Settings }].map(n => (
+          {[...NAV.filter(n => !["today", "backlogs", "calendar", "goals"].includes(n.key)), { to: "/completed", label: "Completed", icon: CheckCircle2 }, { to: "/settings", label: "Settings", icon: Settings }].map(n => (
             <button key={n.to} onClick={() => nav(n.to)} className="flex flex-col items-center gap-1.5 rounded-2xl bg-surface-2 py-3 text-sm"><n.icon size={20} strokeWidth={1.8} />{n.label}</button>
           ))}
           <button onClick={() => { setMore(false); openPalette(); }} className="flex flex-col items-center gap-1.5 rounded-2xl bg-surface-2 py-3 text-sm"><Search size={20} strokeWidth={1.8} />Search</button>

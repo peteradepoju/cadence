@@ -5,8 +5,8 @@ import { all, create, get, put, settings } from "../store";
 import { SOURCES } from "./sources";
 import type { HubConfig, HubItem } from "./types";
 
-// Pulling, shelving and placing. Nothing a source offers becomes a task on its own: it lands on
-// the shelf, and only a day you accept is written.
+// Pulling, shelving and placing. What a source offers lands on the shelf; the planner (auto.ts)
+// then writes the days onto your plan by itself.
 
 export const shelfId = (sourceId: string, externalId: string) => `${sourceId}:${externalId}`;
 
@@ -87,7 +87,7 @@ export async function pull(from = today(), to = addDays(today(), HORIZON)): Prom
     }
   }
 
-  r.placed = placeAutomatic();
+  r.placed = placeAutomatic(from);
 
   // An undecided item the source stopped offering (you changed your week, or a plan ended) goes.
   for (const s of all("shelf")) {

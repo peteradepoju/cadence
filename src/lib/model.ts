@@ -30,7 +30,7 @@ export interface Task {
   id: string;
   title: string;
   notes: string;
-  projectId: string | null;  // null = no project (the Unsorted list)
+  projectId: string | null;  // null = no project (the No project list)
   column: string | null;     // board column within the project
   parentId: string | null;   // subtasks
   order: number;
@@ -227,8 +227,13 @@ export interface Settings {
   calShowOthers: boolean;
   habitCalendar: boolean;
   dailyLimit: number;        // how many tasks Today suggests
+  backlogLimit: number;      // more than this many overdue tasks and Cadence moves some to later days
+  backlogAuto: boolean;      // let Cadence (and its AI) do that by itself
+  backlogLast: import("./backlog").BacklogRun | null; // the last time it did, for undo
   hub: Record<string, HubConfig>; // the other apps Cadence pulls from, by source id
   hubDaily: number;          // minutes a day the hub may claim for imported work
+  hubAuto: boolean;          // the hub plans and adds by itself, without asking
+  hubLast: import("./hub/auto").HubRun | null; // what it last added, for undo
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -258,6 +263,11 @@ export const DEFAULT_SETTINGS: Settings = {
   calShowOthers: false,
   habitCalendar: false,
   dailyLimit: 6,
+  backlogLimit: 10,
+  backlogAuto: true,
+  backlogLast: null,
+  hubAuto: true,
+  hubLast: null,
   hub: {},
   hubDaily: 240,
 };

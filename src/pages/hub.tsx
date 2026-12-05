@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { Blocks, Check, ExternalLink, Flame, Loader2, Lock, Plus, RefreshCw, Settings2, Sparkles, X } from "lucide-react";
+import { Blocks, Check, Loader2, Plus, Settings2, Sparkles, Undo2 } from "lucide-react";
 import { Page } from "../components/shell";
 import { Button, Empty, PageHeader, Section, Toggle, cx, toast } from "../components/ui";
-import { accept, configFor, dailyBudget, dismiss, propose, pull, setConfig, waiting, type Placement } from "../lib/hub/hub";
+import { configFor, dailyBudget, setConfig, waiting } from "../lib/hub/hub";
+import { planHubNow, undoHubRun } from "../lib/hub/auto";
 import { SOURCES, sourceById } from "../lib/hub/sources";
-import { aiPlan, type AiPlan } from "../lib/hub/plan-ai";
 import { aiReady } from "../lib/ai";
 import { aiProblem } from "../lib/gemini";
 import { plans } from "../lib/hub/bible";
@@ -13,75 +13,46 @@ import type { HubConfig, HubField, HubSource } from "../lib/hub/types";
 import { DAY_LONG, minutesLabel, niceDate, today } from "../lib/dates";
 import { setSettings, useColl, useSettings } from "../lib/store";
 
-/** Pull once when the hub is opened, and no more than once an hour. */
-let lastPull = 0;
-
+/** The hub plans by itself; this page shows what it added, and lets you run it again or undo it. */
 export function HubPage() {
   const shelf = useColl("shelf");
+  const tasks = useColl("tasks");
+  const s = useSettings();
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [plan, setPlan] = useState<Placement[] | null>(null);
-  const [dropped, setDropped] = useState<Set<string>>(new Set());
-  const [ai, setAi] = useState<{ note: string; dropped: AiPlan["dropped"] } | null>(null);
-  const [thinking, setThinking] = useState(false);
 
   const on = SOURCES.filter(x => configFor(x.id).on);
   const ready = on.filter(x => !x.problem(configFor(x.id)));
+  const open = useMemo(() => waiting(), [shelf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const run = s.hubLast;
 
-  const refresh = async () => {
+  const planNow = async () => {
     setBusy(true);
     try {
-      const r = await pull();
-      setPlan(propose());
-      setDropped(new Set());
-      setAi(null);
-      if (r.placed) toast(`${r.placed} added straight to your day`, { sub: "Your apps marked these as the day's first thing" });
-      else if (r.added) toast(`${r.added} new ${r.added === 1 ? "item" : "items"} from your apps`);
-    } catch { toast("Couldn't reach one of your apps.", { tone: "error" }); }
+      const r = await planHubNow();
+      toast(r.added.length ? `Planned ${r.added.length} into your days` : "Nothing new to plan", { sub: r.note || undefined });
+    } catch (e) { toast(aiProblem(e), { tone: "error" }); }
     setBusy(false);
   };
 
-  useEffect(() => {
-    if (!ready.length) return;
-    if (Date.now() - lastPull < 3600_000 && plan) return;
-    lastPull = Date.now();
-    void refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready.length]);
-
-  const open = useMemo(() => waiting(), [shelf]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = (plan ?? []).filter(p => open.some(o => o.id === p.shelfId) && !dropped.has(p.shelfId));
+  // What the last run added, still open, by day.
   const byDate = useMemo(() => {
-    const m = new Map<string, Placement[]>();
-    for (const p of shown) m.set(p.date, [...(m.get(p.date) ?? []), p]);
-    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [shown]);
-
-  const planWithAi = async () => {
-    setThinking(true);
-    try {
-      const r = await aiPlan();
-      setPlan(r.placements);
-      setDropped(new Set());
-      setAi(r.fellBack ? null : { note: r.note, dropped: r.dropped });
-      toast(r.fellBack ? "Planned without the AI this time" : `Planned ${r.placements.length}`, r.fellBack ? { tone: "error" } : {});
-    } catch (e) { toast(aiProblem(e), { tone: "error" }); }
-    setThinking(false);
-  };
-
-  const acceptAll = () => {
-    let n = 0;
-    for (const p of shown) if (accept(p)) n++;
-    toast(n ? `${n} added to your plan` : "Nothing to add");
-    setPlan(propose());
-  };
+    const m = new Map<string, { taskId: string; title: string; source: string; minutes: number | null; done: boolean }[]>();
+    for (const a of run?.added ?? []) {
+      const t = tasks.find(x => x.id === a.taskId);
+      if (!t || t.deleted) continue;
+      const d = t.due ?? a.date;
+      m.set(d, [...(m.get(d) ?? []), { taskId: t.id, title: t.title, source: t.source ?? "", minutes: t.duration, done: t.done }]);
+    }
+    return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0]));
+  }, [run, tasks]);
 
   if (!on.length) {
     return (
       <Page>
-        <PageHeader title="Hub" sub="Your other apps, in one plan." />
+        <PageHeader title="Hub" sub="Your other apps, planned into your days." />
         <Empty icon={<Blocks size={28} />} title="No apps connected yet">
-          Cadence can work out what your courses and reading plan ask of you each day, and offer it here.
+          Cadence can work out what your courses and reading plan ask of you each day, and put it on your days for you.
           <div className="mt-4"><Button variant="primary" onClick={() => nav("/settings#hub")}><Settings2 size={15} /> Connect your apps</Button></div>
         </Empty>
       </Page>
@@ -91,18 +62,12 @@ export function HubPage() {
   return (
     <Page wide>
       <PageHeader title="Hub" eyebrow={`${ready.length} app${ready.length === 1 ? "" : "s"} connected`}
-        sub={shown.length
-          ? `${shown.length} of ${open.length} fit the next fortnight at ${minutesLabel(dailyBudget())} a day · nothing is added until you say so`
-          : open.length ? `${open.length} waiting, but none of it fits the fortnight ahead. Give the hub more time a day, or turn a course off for now.`
-          : "Nothing waiting. Your apps are up to date."}>
-        <Button size="sm" onClick={() => void refresh()} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Check apps</Button>
-        {aiReady() && open.length > 0 && (
-          <Button size="sm" variant="soft" onClick={() => void planWithAi()} disabled={thinking}>
-            {thinking ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Plan it for me
-          </Button>
-        )}
+        sub={s.hubAuto
+          ? `Planned for you${aiReady() ? " by your AI" : ""}, at up to ${minutesLabel(dailyBudget())} a day.${run ? ` Last planned ${timeAgo(run.at)}.` : ""}`
+          : "Automatic planning is off. Plan now to add your apps' work to your days."}>
+        <Button size="sm" variant="soft" onClick={() => void planNow()} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Plan now</Button>
+        {run && run.added.length > 0 && <Button size="sm" onClick={() => { const n = undoHubRun(); toast(n ? `Took ${n} back off your days` : "Nothing to take back"); }}><Undo2 size={14} /> Undo last plan</Button>}
         <Button size="sm" onClick={() => nav("/settings#hub")}><Settings2 size={14} /> Apps</Button>
-        {shown.length > 0 && <Button size="sm" variant="primary" onClick={acceptAll}><Check size={14} /> Accept {shown.length}</Button>}
       </PageHeader>
 
       {ready.length < on.length && (
@@ -111,30 +76,33 @@ export function HubPage() {
         </p>
       )}
 
-      {ai?.note && (
-        <p className="mb-4 rounded-xl bg-accent-soft/60 px-4 py-3 text-sm">{ai.note}</p>
-      )}
+      {run?.note && <p className="mb-4 rounded-xl bg-accent-soft/60 px-4 py-3 text-sm">{run.note}</p>}
 
-      {!shown.length && !busy && (
-        <Empty icon={<Check size={28} />} title="All caught up">Nothing from your apps is waiting on a decision.</Empty>
+      {!byDate.length && !busy && (
+        <Empty icon={<Check size={28} />} title="All caught up">{open.length ? `${open.length} from your apps didn't fit the fortnight; they'll be planned as room opens up.` : "Your apps have nothing new. When they do, it's planned in for you."}</Empty>
       )}
 
       {byDate.map(([date, items]) => {
-        const mins = items.reduce((n, p) => n + p.minutes, 0);
+        const mins = items.reduce((n, p) => n + (p.minutes ?? 0), 0);
         return (
           <Section key={date}
             title={<span>{niceDate(date)}{/^(Today|Tomorrow)$/.test(niceDate(date)) && <span className="text-faint font-normal"> · {DAY_LONG[new Date(date + "T00:00").getDay()]}</span>}</span>}
-            right={<span className="text-xs text-faint tabular">{minutesLabel(mins)} of {minutesLabel(dailyBudget())} set aside</span>}>
-            {items.map(p => <Proposal key={p.shelfId} p={p} onDrop={() => setDropped(d => new Set(d).add(p.shelfId))} onAccept={() => { accept(p); setPlan(propose()); }} />)}
+            right={<span className="text-xs text-faint tabular">{minutesLabel(mins)}</span>}>
+            {items.map(p => (
+              <div key={p.taskId} className="flex items-baseline gap-3 py-2 border-b border-border/70 last:border-b-0">
+                <span className={cx("min-w-0 flex-1 text-[15px]", p.done && "striked text-muted")}>{p.title}</span>
+                <span className="flex-none text-xs text-muted">{sourceById(p.source)?.name ?? p.source}{p.minutes ? ` · ${minutesLabel(p.minutes)}` : ""}</span>
+              </div>
+            ))}
           </Section>
         );
       })}
 
-      {ai && ai.dropped.length > 0 && (
-        <Section title="Not this fortnight" right={<span className="text-xs text-faint">{ai.dropped.length}</span>}>
-          <p className="mb-2 text-xs text-muted">Said plainly rather than quietly dropped. These stay on the shelf and can be offered again.</p>
-          {ai.dropped.slice(0, 40).map(d => (
-            <div key={d.shelfId} className="flex items-baseline gap-3 py-1.5 border-b border-border/50 last:border-b-0">
+      {run && run.notNow.length > 0 && (
+        <Section title="Not this fortnight" right={<span className="text-xs text-faint">{run.notNow.length}</span>}>
+          <p className="mb-2 text-xs text-muted">Said plainly rather than quietly dropped. These stay with the hub and are planned when there's room.</p>
+          {run.notNow.slice(0, 40).map((d, i) => (
+            <div key={i} className="flex items-baseline gap-3 py-1.5 border-b border-border/50 last:border-b-0">
               <span className="min-w-0 flex-1 truncate text-sm text-muted">{d.title}</span>
               <span className="flex-none text-xs text-faint">{d.why}</span>
             </div>
@@ -145,31 +113,9 @@ export function HubPage() {
   );
 }
 
-function Proposal({ p, onAccept, onDrop }: { p: Placement; onAccept: () => void; onDrop: () => void }) {
-  const item = waiting().find(w => w.id === p.shelfId);
-  if (!item) return null;
-  const source = sourceById(item.sourceId);
-  return (
-    <div className="flex items-start gap-3 py-2.5 border-b border-border/70 last:border-b-0">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[15px]">{item.title}</span>
-          {item.streak && <span title="Breaks if missed" className="inline-flex items-center gap-1 text-[11px] text-warning"><Flame size={11} />streak</span>}
-          {item.dayLock != null && <span title={`Belongs on a ${DAY_LONG[item.dayLock]}`} className="inline-flex items-center gap-1 text-[11px] text-faint"><Lock size={11} />{DAY_LONG[item.dayLock]}s</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted mt-0.5">
-          <span>{source?.name ?? item.sourceId}</span>
-          <span className="tabular">{minutesLabel(p.minutes)}{item.duration && p.minutes < item.duration ? ` (of ${minutesLabel(item.duration)})` : ""}</span>
-          <span className={cx(p.moved && "text-warning")}>{p.why}</span>
-          {item.url && <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent-strong hover:underline"><ExternalLink size={11} />open</a>}
-        </div>
-      </div>
-      <div className="flex flex-none gap-1">
-        <Button size="sm" variant="ghost" onClick={() => { dismiss(p.shelfId); onDrop(); }} title="Not this time"><X size={14} /></Button>
-        <Button size="sm" onClick={onAccept}><Check size={14} /> Add</Button>
-      </div>
-    </div>
-  );
+function timeAgo(iso: string) {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 2 ? "just now" : m < 60 ? `${m} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : `on ${niceDate(iso.slice(0, 10))}`;
 }
 
 // ── Settings: the apps Cadence pulls from ──────────────────────────────────
@@ -178,6 +124,15 @@ export function ConnectedApps() {
   const s = useSettings();
   return (
     <div className="space-y-3">
+      <div className="rounded-xl bg-surface-2 p-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-[15px]">Plan it for me, automatically</div>
+            <div className="text-xs text-muted">Every few hours, Cadence (with your AI, if it's on) puts what your apps offer straight onto your days. You can undo the last plan from the Hub.</div>
+          </div>
+          <Toggle on={s.hubAuto} onChange={v => setSettings({ hubAuto: v })} label="Plan automatically" />
+        </div>
+      </div>
       <div className="rounded-xl bg-surface-2 p-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">

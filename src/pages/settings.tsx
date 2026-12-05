@@ -66,7 +66,7 @@ export function SettingsPage() {
     resetGTasksCursors();
     setSettings({ gtasksOn: true });
     void syncNow();
-    toast("Google Tasks connected", { sub: "Unsorted syncs with “My Tasks”, each project with a list of its name." });
+    toast("Google Tasks connected", { sub: "Tasks with no project sync with “My Tasks”, each project with a list of its name." });
   };
   const turnCal = async (on: boolean) => {
     if (!on) { setSettings({ calOn: false }); dropScope("calendar"); return; }
@@ -114,7 +114,7 @@ export function SettingsPage() {
               <Toggle on={autoResume()} onChange={v => { setAutoResume(v); toast(v ? "On" : "Off"); }} />
             </Row>
             <div className="border-t border-border pt-3" />
-            <Row label={<span className="inline-flex items-center gap-1.5"><ListChecks size={16} /> Google Tasks, both ways</span>} hint="Unsorted ↔ My Tasks, each project ↔ a list with its name. Lists you make in Google Tasks become projects.">
+            <Row label={<span className="inline-flex items-center gap-1.5"><ListChecks size={16} /> Google Tasks, both ways</span>} hint="No project ↔ My Tasks, each project ↔ a list with its name. Lists you make in Google Tasks become projects.">
               <Toggle on={s.gtasksOn && hasScope("tasks")} onChange={turnTasks} />
             </Row>
             <Row label={<span className="inline-flex items-center gap-1.5"><CalendarDays size={16} /> Reminders through Google Calendar</span>} hint="Timed tasks, reminders and time blocks go on a “Cadence” calendar, so your phone alerts you when Cadence is closed. Moving them there moves them here.">
@@ -159,6 +159,8 @@ export function SettingsPage() {
         <Row label="Week starts on"><Segmented size="sm" value={String(s.weekStart) as "0" | "1"} onChange={v => setSettings({ weekStart: Number(v) as 0 | 1 })} options={[{ value: "1", label: "Monday" }, { value: "0", label: "Sunday" }]} /></Row>
         <Row label="Working hours" hint="Shaded on the calendar; used for planning."><div className="flex items-center gap-1"><input type="time" className="field h-9 py-0 w-28" value={s.dayStart} onChange={e => setSettings({ dayStart: e.target.value || "08:00" })} />–<input type="time" className="field h-9 py-0 w-28" value={s.dayEnd} onChange={e => setSettings({ dayEnd: e.target.value || "18:00" })} /></div></Row>
         <Row label="End-of-day review" hint="A nudge to close the day."><input type="time" className="field h-9 py-0 w-28" value={s.reviewTime} onChange={e => setSettings({ reviewTime: e.target.value })} /></Row>
+        <Row label="Backlog limit" hint="More overdue tasks than this, and Cadence moves some to later days (with your AI if it's on)."><input type="number" min={2} max={100} className="field h-9 py-0 w-20" value={s.backlogLimit} onChange={e => setSettings({ backlogLimit: Math.max(2, Number(e.target.value) || 10) })} /></Row>
+        <Row label="Reschedule the backlog for me" hint="Once a day, by itself. You can undo it from Backlogs."><Toggle on={s.backlogAuto} onChange={v => setSettings({ backlogAuto: v })} /></Row>
         <Row label="Tasks a day" hint="Today suggests more until this many; planning keeps to it."><input type="number" min={1} max={30} className="field h-9 py-0 w-20" value={s.dailyLimit} onChange={e => setSettings({ dailyLimit: Math.max(1, Number(e.target.value) || 6) })} /></Row>
         <Row label="Default reminder" hint="Added to new tasks with a time.">
           <select className="field h-9 py-0 w-40" value={s.defaultReminder ?? ""} onChange={e => setSettings({ defaultReminder: e.target.value === "" ? null : Number(e.target.value) })}>
@@ -214,7 +216,7 @@ export function SettingsPage() {
         <div className="mt-3"><ConnectedApps /></div>
       </section>
 
-      <Card title="Add from other apps" icon={<Link2 size={20} />} sub="Lumen, Selah or anything else can send a task to Cadence by opening a link. It works on any device; the task waits in Unsorted.">
+      <Card title="Add from other apps" icon={<Link2 size={20} />} sub="Lumen, Selah or anything else can send a task to Cadence by opening a link. It works on any device; the task waits in No project.">
         <div className="rounded-xl bg-surface-2 p-3 font-mono text-[12px] break-all">{capture}<span className="text-muted">Read%2020%20pages</span>&amp;due=today&amp;notes=…&amp;link=…&amp;source=lumen</div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => { navigator.clipboard?.writeText(capture); toast("Copied"); }}><Copy size={14} /> Copy link</Button>

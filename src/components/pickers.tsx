@@ -156,7 +156,7 @@ export function ProjectMenu({ value, onChange, close }: { value: string | null; 
     <div className="w-[260px] max-w-full mx-auto">
       <input autoFocus className="field mb-1" placeholder="Find or make a project" value={q} onChange={e => setQ(e.target.value)}
         onKeyDown={e => { if (e.key === "Enter") { if (shown[0]) onChange(shown[0].id); else if (q.trim()) onChange(addProject({ name: q.trim() }).id); close(); } }} />
-      {!q && <MenuItem icon={<Inbox size={16} />} active={value === null} onClick={() => { onChange(null); close(); }} hint="Unsorted">No project</MenuItem>}
+      {!q && <MenuItem icon={<Inbox size={16} />} active={value === null} onClick={() => { onChange(null); close(); }} >No project</MenuItem>}
       {shown.map(p => <MenuItem key={p.id} icon={p.emoji ? <span>{p.emoji}</span> : <Dot color={p.color} />} active={value === p.id} onClick={() => { onChange(p.id); close(); }}>{p.name}</MenuItem>)}
       {q.trim() && !projects.some(p => p.name.toLowerCase() === q.trim().toLowerCase()) && (
         <MenuItem icon={<Plus size={16} />} onClick={() => { onChange(addProject({ name: q.trim() }).id); close(); }}>New project “{q.trim()}”</MenuItem>

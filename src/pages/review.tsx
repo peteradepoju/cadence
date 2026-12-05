@@ -55,8 +55,8 @@ function DayReview() {
   const finish = async () => {
     const ids = left.filter(x => keep.has(x.id)).map(x => x.id);
     carryForward(ids, tomorrow);
-    // the rest lose their date: they were never really for today
-    left.filter(x => !keep.has(x.id)).forEach(x => put("tasks", x.id, x.due ? { due: null, plannedFor: null } : { plannedFor: null }));
+    // The rest: dated ones wait in Backlogs tomorrow; ones only planned for today lose the plan.
+    left.filter(x => !keep.has(x.id) && !x.due).forEach(x => put("tasks", x.id, { plannedFor: null }));
     put("reviews", id, { kind: "day", period: t, energy, doneAt: new Date().toISOString() });
     if (aiReady()) {
       setBusy(true);
@@ -82,7 +82,7 @@ function DayReview() {
           <label key={x.id} className="flex items-center gap-3 py-2 px-2 border-b border-border/70 cursor-pointer">
             <input type="checkbox" checked={keep.has(x.id)} onChange={() => setKeep(s => { const n = new Set(s); if (n.has(x.id)) n.delete(x.id); else n.add(x.id); return n; })} className="size-4 accent-[var(--accent)]" />
             <span className="flex-1 text-[15px]">{x.title}</span>
-            <span className="text-xs text-muted">{keep.has(x.id) ? <span className="inline-flex items-center gap-1">tomorrow <ArrowRight size={12} /></span> : "drop the date"}</span>
+            <span className="text-xs text-muted">{keep.has(x.id) ? <span className="inline-flex items-center gap-1">tomorrow <ArrowRight size={12} /></span> : x.due ? "to Backlogs" : "unplan"}</span>
           </label>
         ))}
       </Section>
@@ -126,7 +126,7 @@ function WeekReview() {
   const maxDay = Math.max(1, ...perDay);
   const byProject = useMemo(() => {
     const m = new Map<string, number>();
-    for (const x of done) { const n = x.projectId ? get("projects", x.projectId)?.name ?? "Other" : "Unsorted"; m.set(n, (m.get(n) ?? 0) + 1); }
+    for (const x of done) { const n = x.projectId ? get("projects", x.projectId)?.name ?? "Other" : "No project"; m.set(n, (m.get(n) ?? 0) + 1); }
     return [...m].sort((a, b) => b[1] - a[1]);
   }, [done]);
   const weekGoals = goals.filter(g => g.status === "active" && (g.period === wk || g.horizon === "month" || g.horizon === "quarter"));
