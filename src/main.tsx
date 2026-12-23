@@ -4,6 +4,7 @@ import "./index.css";
 import App from "./App";
 import { loadStore, flush } from "./lib/store";
 import { startSync } from "./lib/sync";
+import { startLifeOs } from "./lib/lifeos";
 import { startReminders } from "./lib/notify";
 import { applyTheme } from "./lib/theme";
 
@@ -18,7 +19,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => appl
 
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
 
-void loadStore().then(() => { startSync(); startReminders(); });
+void loadStore().then(() => { startSync(); startReminders(); startLifeOs(); });
 addEventListener("pagehide", () => { void flush(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flush(); });
 

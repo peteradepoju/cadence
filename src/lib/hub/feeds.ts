@@ -89,4 +89,14 @@ export function jsonFeedSource(opts: { id: string; name: string; blurb: string; 
 }
 
 export const selahSource = jsonFeedSource({ id: "selah", name: "Selah", blurb: "Reminders, loan repayments and anything else Selah is holding.", project: "Selah" });
-export const lifeOsSource = jsonFeedSource({ id: "life-os", name: "Life OS", blurb: "Deadlines, applications and tracked items.", project: "Life OS" });
+export const lifeOsSource: HubSource = {
+  ...jsonFeedSource({ id: "life-os", name: "Life OS", blurb: "Deadlines, applications and tracked items.", project: "Life OS" }),
+  // Life OS is the one source that also listens. The second token is what
+  // lets Cadence say what it is holding and pick up what Life OS has asked
+  // of it (lib/lifeos.ts); the feed above is the other direction.
+  fields: [
+    { key: "url", label: "Feed address", hint: "Where Life OS serves its Cadence feed", type: "text" },
+    { key: "token", label: "Feed token", hint: "From Life OS \u2192 Settings \u2192 Cadence", type: "text" },
+    { key: "push", label: "Report back with", hint: "From Life OS \u2192 Your apps. Lets Life OS see what Cadence is holding, and ask it to close or add something.", type: "text" },
+  ],
+};

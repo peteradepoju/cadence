@@ -56,6 +56,8 @@ export interface HubConfig {
   /** Sources that need an address or a key (used from Phase 2 on). */
   url?: string;
   token?: string;
+  /** Life OS: the token that lets Cadence report back to it (lib/lifeos.ts). */
+  push?: string;
   /** Minutes a day to claim, when the source has no duration of its own. */
   minutes?: number;
 }
