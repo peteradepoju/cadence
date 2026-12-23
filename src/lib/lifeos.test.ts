@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findTask, summarise } from "./lifeos";
+import { findTask, idFor, summarise } from "./lifeos";
 import type { Task } from "./model";
 
 const task = (p: Partial<Task> & { id: string; title: string }): Task => ({
@@ -22,28 +22,41 @@ describe("what Cadence tells Life OS", () => {
       task({ id: "d", title: "Done thing", done: true, doneAt: "2026-12-23T09:00:00.000Z" }),
       task({ id: "e", title: "Someday" }),
     ], REF);
-    // Cadence's Today screen counts the overdue ones in, so the summary does too.
-    expect(s.counts).toEqual({ "for today": 2, overdue: 1, "this week": 1, "done today": 1, open: 4 });
-    expect(s.headline).toBe("2 for today, 1 of them overdue");
+    // Overdue is counted apart from due today: nine things you have
+    // already missed should never read as nine things due today.
+    expect(s.counts).toEqual({ overdue: 1, "due today": 1, "this week": 1, "done today": 1, open: 4 });
+    expect(s.headline).toBe("1 overdue · 1 due today · 1 this week");
   });
 
   it("says so plainly when there is nothing", () => {
     expect(summarise([], REF).headline).toBe("nothing waiting");
     expect(summarise([task({ id: "a", title: "Later", due: "2026-12-26" })], REF).headline)
-      .toBe("nothing for today, 1 this week");
+      .toBe("nothing due today · 1 this week");
   });
 
   it("sends the soonest first, and never more than twenty", () => {
     const many = Array.from({ length: 40 }, (_, i) =>
-      task({ id: `t${i}`, title: `t${i}`, due: `2027-01-${String((i % 28) + 1).padStart(2, "0")}` }));
+      task({ id: `t${i}`, title: `t${i}`, due: `2026-12-${String((i % 7) + 24).padStart(2, "0")}` }));
     const s = summarise(many, REF);
     expect(s.things).toHaveLength(20);
     expect(s.things[0].when! <= s.things[19].when!).toBe(true);
   });
 
-  it("leaves out what has no date at all", () => {
-    const s = summarise([task({ id: "a", title: "Someday" }), task({ id: "b", title: "Tomorrow", due: "2026-12-24" })], REF);
+  it("carries only what is due, soon or already missed", () => {
+    const s = summarise([
+      task({ id: "a", title: "Someday" }),
+      task({ id: "b", title: "Tomorrow", due: "2026-12-24" }),
+      task({ id: "c", title: "Next year", due: "2027-06-01" }),
+    ], REF);
     expect(s.things.map(t => t.id)).toEqual(["b"]);
+  });
+
+  it("says which project a thing belongs to", () => {
+    const projects = [{ id: "p1", name: "Tracesmith" } as never];
+    const s = summarise([task({ id: "a", title: "Ship it", due: "2026-12-24", projectId: "p1" })], REF, projects);
+    expect(s.things[0].status).toBe("Tracesmith");
+    const late = summarise([task({ id: "b", title: "Missed", due: "2026-12-01", projectId: "p1" })], REF, projects);
+    expect(late.things[0].status).toBe("overdue · Tracesmith");
   });
 
   it("marks the overdue ones as overdue", () => {
@@ -75,5 +88,23 @@ describe("which task a request means", () => {
     expect(findTask({ id: "nope", title: "Pay rent" }, tasks)).toMatchObject({ id: "t1" });
     expect(findTask({ id: "nope" }, tasks)).toEqual({ refused: "Nothing here with the id nope." });
     expect(findTask({}, tasks)).toEqual({ refused: "Which task? Neither an id nor a title matched." });
+  });
+});
+
+describe("the id a request becomes", () => {
+  // Life OS works this out too (lib/cadence-sync.ts). If the two ever
+  // disagree, work filed through the Drive folder and the same work
+  // picked up here become two tasks instead of one, so the expected
+  // value is written out in full on both sides rather than derived.
+  it("is the same on both sides", () => {
+    expect(idFor("req:abc-123")).toBe("losreqabc123");
+    expect(idFor("req:7")).toBe("losreq7");
+  });
+
+  it("keeps the end of a long id, where the difference is", () => {
+    const a = idFor("req:0199f2b1-1111-7c1d-9f0a-aaaaaaaaaaaa");
+    const b = idFor("req:0199f2b1-1111-7c1d-9f0a-bbbbbbbbbbbb");
+    expect(a).not.toBe(b);
+    expect(a.length).toBeLessThanOrEqual(27);
   });
 });

@@ -1,7 +1,7 @@
-import { addTask, completeTask, isOpen, isOverdue, isToday, updateTask } from "./actions";
+import { addProject, addTask, completeTask, isOpen, isOverdue, updateTask } from "./actions";
 import { today } from "./dates";
-import type { Task } from "./model";
-import { all, get, settings } from "./store";
+import type { Priority, Project, Task } from "./model";
+import { all, get, onLocalChange, settings } from "./store";
 
 /**
  * Life OS, the other way round.
@@ -39,41 +39,75 @@ export interface Summary {
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+const priorityOf = (v: unknown): Priority => (([1, 2, 3, 4] as const).find(p => p === v) ?? 3);
+
+/**
+ * The id a request becomes, worked out the same way on both sides.
+ *
+ * Life OS can write a task straight into Cadence's Drive folder when
+ * Cadence is closed, and can also leave the same request here for when it
+ * opens. Deriving the id from the request means the two meet as one
+ * record and merge, instead of arriving as two tasks that say the same
+ * thing.
+ */
+export const idFor = (externalId: string): string =>
+  `los${externalId.replace(/[^a-z0-9]+/gi, "").slice(-24).toLowerCase()}`;
+
+/**
+ * Where work from Life OS belongs.
+ *
+ * A name is matched against the projects that exist, ignoring case and
+ * spacing. Nothing is guessed from a partial match: filing a month of
+ * work under the wrong project is worse than filing it under Life OS,
+ * which is what everything unmatched gets, made once and reused.
+ */
+export function projectFor(wanted: string): string | null {
+  const live = all("projects").filter(p => !p.archived && !p.deleted);
+  const want = wanted.trim().toLowerCase();
+  if (want) {
+    const hit = live.find(p => p.name.trim().toLowerCase() === want)
+      ?? live.find(p => p.name.trim().toLowerCase().replace(/\s+/g, "") === want.replace(/\s+/g, ""));
+    if (hit) return hit.id;
+  }
+  const home = live.find(p => p.name.trim().toLowerCase() === "life os");
+  return home ? home.id : addProject({ name: "Life OS" }).id;
+}
 
 // ── What Cadence says about itself ─────────────────────────────────────────
 //
 // Pure, so it can be tested without a store: the twenty soonest open
 // tasks, and the numbers a person would actually ask for.
 
-export function summarise(tasks: Task[], ref = today()): Summary {
+export function summarise(tasks: Task[], ref = today(), projects: Project[] = []): Summary {
   const open = tasks.filter(isOpen);
-  const due = open.filter(t => isToday(t, ref));
   const late = open.filter(t => isOverdue(t, ref));
+  // Cadence's own isToday counts anything overdue as being for today,
+  // which is right for its Today screen and wrong in a summary: it is how
+  // a line ends up reading "9 for today, 9 of them overdue" when what you
+  // have is nine things already missed and nothing due today at all. So
+  // the two are counted apart here, and both are said.
+  const due = open.filter(t => t.due === ref || (!t.due && t.plannedFor === ref));
   const doneToday = tasks.filter(t => t.done && (t.doneAt ?? "").slice(0, 10) === ref);
   const weekEnd = new Date(Date.parse(`${ref}T00:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10);
   const week = open.filter(t => t.due && t.due > ref && t.due <= weekEnd);
 
-  // Cadence's own "today" includes what is overdue, because that is what
-  // its Today screen shows. Saying "of them" keeps Life OS from reading
-  // the two numbers as one on top of the other.
-  const headline = late.length
-    ? `${due.length} for today, ${late.length} of them overdue`
-    : due.length
-      ? `${due.length} for today`
-      : week.length
-        ? `nothing for today, ${week.length} this week`
-        : "nothing waiting";
+  const bits: string[] = [];
+  if (late.length) bits.push(`${late.length} overdue`);
+  if (due.length) bits.push(`${due.length} due today`);
+  if (!bits.length) bits.push(week.length ? "nothing due today" : "nothing waiting");
+  if (week.length) bits.push(`${week.length} this week`);
 
-  const soonest = [...open]
-    .filter(t => t.due || t.plannedFor)
-    .sort((a, b) => (a.due ?? a.plannedFor ?? "9999").localeCompare(b.due ?? b.plannedFor ?? "9999"))
+  const name = new Map(projects.filter(p => !p.deleted).map(p => [p.id, p.name]));
+  const soonest = [...late, ...due, ...week]
+    .sort((a, b) => (a.due ?? a.plannedFor ?? "9999").localeCompare(b.due ?? b.plannedFor ?? "9999") || a.priority - b.priority)
     .slice(0, 20);
 
   return {
-    headline,
+    headline: bits.join(" · "),
     counts: {
-      "for today": due.length,
       overdue: late.length,
+      "due today": due.length,
       "this week": week.length,
       "done today": doneToday.length,
       open: open.length,
@@ -82,7 +116,9 @@ export function summarise(tasks: Task[], ref = today()): Summary {
       id: t.id,
       title: t.title,
       when: t.due ?? t.plannedFor ?? undefined,
-      status: isOverdue(t, ref) ? "overdue" : t.done ? "done" : undefined,
+      status: isOverdue(t, ref)
+        ? (t.projectId && name.get(t.projectId) ? `overdue · ${name.get(t.projectId)}` : "overdue")
+        : (t.projectId ? name.get(t.projectId) : undefined),
     })),
   };
 }
@@ -123,13 +159,32 @@ async function carryOut(ask: Ask): Promise<Did> {
     case "add": {
       const title = str(ask.detail.title);
       if (!title) return { id: ask.id, ok: false, result: { why: "A task needs a title." } };
+
+      // Life OS may file the same work twice: once into the Drive folder
+      // while Cadence was closed, once here. Both routes derive the task's
+      // id from the request, so the second one is a no-op rather than a
+      // duplicate — and this says so instead of pretending it added one.
+      const externalId = `req:${ask.id}`;
+      const id = idFor(externalId);
+      const already = tasks.find(t => t.id === id || t.externalId === externalId);
+      if (already) return { id: ask.id, ok: true, result: { already: true, task: already.id, title: already.title } };
+
       const made = addTask({
+        id,
         title,
-        due: str(ask.detail.when) || str(ask.detail.due) || null,
+        due: str(ask.detail.due) || str(ask.detail.when) || null,
+        time: str(ask.detail.time) || null,
+        duration: num(ask.detail.duration),
         notes: str(ask.detail.notes),
+        priority: priorityOf(ask.detail.priority),
+        tags: Array.isArray(ask.detail.tags) ? (ask.detail.tags as unknown[]).filter((t): t is string => typeof t === "string") : [],
+        projectId: projectFor(str(ask.detail.project)),
         source: "life-os",
+        externalId,
+        sourceUrl: str(ask.detail.url) || null,
       });
-      return { id: ask.id, ok: true, result: { added: made.id } };
+      const where = made.projectId ? get("projects", made.projectId)?.name ?? null : null;
+      return { id: ask.id, ok: true, result: { added: made.id, title: made.title, project: where, due: made.due } };
     }
     case "update": {
       const found = findTask(ask.detail, tasks);
@@ -179,7 +234,7 @@ export async function talkToLifeOs(): Promise<{ said: boolean; carried: number }
   const token = lifeOsToken();
   if (!token || !navigator.onLine) return { said: false, carried: 0 };
 
-  const first = await say(token, { state: summarise(all("tasks")) });
+  const first = await say(token, { state: summarise(all("tasks"), today(), all("projects")) });
   const asks = first.requests ?? [];
   if (!asks.length) return { said: true, carried: 0 };
 
@@ -190,7 +245,7 @@ export async function talkToLifeOs(): Promise<{ said: boolean; carried: number }
   }
   // The summary goes again with the report, so Life OS shows the state
   // after the change rather than the one before it.
-  await say(token, { state: summarise(all("tasks")), done });
+  await say(token, { state: summarise(all("tasks"), today(), all("projects")), done });
   return { said: true, carried: done.length };
 }
 
@@ -214,5 +269,16 @@ export function startLifeOs() {
   document.addEventListener("visibilitychange", go);
   window.addEventListener("online", go);
   setInterval(go, 5 * 60_000);
+
+  // A task closed here should show as closed over there, not in five
+  // minutes' time. Edits arrive in bursts, so this waits for the burst to
+  // end, and `go` still refuses to talk more than once a minute.
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  onLocalChange(() => {
+    if (!lifeOsToken()) return;
+    if (soon) clearTimeout(soon);
+    soon = setTimeout(go, 4000);
+  });
+
   go();
 }
