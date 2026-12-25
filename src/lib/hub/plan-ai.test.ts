@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { vet } from "./plan-ai";
 import { dailyBudget, pull, setConfig, waiting } from "./hub";
-import { _reset, all, settings } from "../store";
+import { _reset, all, setSettings, settings } from "../store";
 import { addTask } from "../actions";
 import { dayOfWeek } from "../dates";
 
@@ -15,7 +15,7 @@ async function shelf() {
 }
 
 describe("checking the AI's plan", () => {
-  beforeEach(() => _reset());
+  beforeEach(() => { _reset(); setSettings({ hubPausedUntil: "" }); });
 
   it("moves a day-locked item the AI put on the wrong day onto its own weekday", async () => {
     const items = await shelf();
@@ -114,7 +114,7 @@ describe("checking the AI's plan", () => {
 });
 
 describe("the shelf stays the source of truth", () => {
-  beforeEach(() => _reset());
+  beforeEach(() => { _reset(); setSettings({ hubPausedUntil: "" }); });
   it("vetting writes nothing", async () => {
     const items = await shelf();
     const before = all("tasks").length;

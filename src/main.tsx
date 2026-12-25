@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { loadStore, flush } from "./lib/store";
+import { applyRestart } from "./lib/hub/restart";
 import { startSync } from "./lib/sync";
 import { startLifeOs } from "./lib/lifeos";
 import { startReminders } from "./lib/notify";
@@ -19,7 +20,9 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => appl
 
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
 
-void loadStore().then(() => { startSync(); startReminders(); startLifeOs(); });
+// The restart has to wait for the store: run on mount it would read an empty one, do nothing,
+// and mark itself done before your real weeks had loaded.
+void loadStore().then(() => { applyRestart(); startSync(); startReminders(); startLifeOs(); });
 addEventListener("pagehide", () => { void flush(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flush(); });
 

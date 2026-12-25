@@ -72,6 +72,7 @@ export const engramSource: HubSource = {
     { key: "startedAt", label: "Started week 1 on", type: "date" },
     { key: "url", label: "Calendar address", hint: "Optional. Engram's private feed gives each day's own title", type: "text" },
   ],
+  restart: (date: string) => ({ startedAt: date }),
   problem(cfg) { return startProblem(cfg.startedAt); },
 
   async items({ from, to, config }: HubCtx): Promise<HubItem[]> {
@@ -151,6 +152,7 @@ export const euroniaSource: HubSource = {
     { key: "startedAt", label: "Engram started on", hint: "The same date as Engram", type: "date" },
     { key: "minutes", label: "Minutes a day", type: "number" },
   ],
+  restart: (date: string) => ({ startedAt: date }),
   problem(cfg) { return startProblem(cfg.startedAt); },
 
   async items({ from, to, config }: HubCtx): Promise<HubItem[]> {

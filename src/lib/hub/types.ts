@@ -80,5 +80,12 @@ export interface HubSource {
   fields: HubField[];
   /** Null when the config isn't usable yet — the Settings card then says so. */
   problem(config: HubConfig): string | null;
+  /**
+   * How this source starts again from its very beginning on `date`.
+   * Each source knows its own idea of the beginning — a course's week 1 day 1, a reading plan's
+   * first day — so starting everything over is never a list of special cases kept elsewhere.
+   * A source with no position of its own (one that is simply sent dated work) leaves this out.
+   */
+  restart?(date: string): Partial<HubConfig>;
   items(ctx: HubCtx): HubItem[] | Promise<HubItem[]>;
 }

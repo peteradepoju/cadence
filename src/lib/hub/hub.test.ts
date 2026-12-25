@@ -4,7 +4,7 @@ import { describeDay, planById, planDay, plans } from "./bible";
 import { ALL_CHAPTERS } from "./books";
 import { accept, configFor, dailyBudget, dayCapacity, nextSlot, propose, pull, setConfig, waiting } from "./hub";
 import { SOURCES, sourceById } from "./sources";
-import { _reset, all, get, settings } from "../store";
+import { _reset, all, get, setSettings, settings } from "../store";
 import { addTask } from "../actions";
 import { dayOfWeek } from "../dates";
 
@@ -81,6 +81,7 @@ describe("the day's Bible passage", () => {
 describe("pulling onto the shelf", () => {
   beforeEach(() => {
     _reset();
+    setSettings({ hubPausedUntil: "" });
     setConfig("python-atlas", { on: true, week: 1, day: 5, anchorDate: MON });
   });
 
@@ -127,7 +128,7 @@ describe("deferring", () => {
 });
 
 describe("proposing a day", () => {
-  beforeEach(() => _reset());
+  beforeEach(() => { _reset(); setSettings({ hubPausedUntil: "" }); });
 
   it("does not put more on a day than the day holds", async () => {
     setConfig("python-atlas", { on: true, week: 1, day: 1, anchorDate: MON });
@@ -190,7 +191,7 @@ describe("proposing a day", () => {
 });
 
 describe("accepting", () => {
-  beforeEach(() => _reset());
+  beforeEach(() => { _reset(); setSettings({ hubPausedUntil: "" }); });
 
   it("writes one real task, carries the link, and cannot be accepted twice", async () => {
     setConfig("bible", { on: true, planId: "gospels-30", startedAt: MON });
@@ -222,7 +223,7 @@ describe("accepting", () => {
 });
 
 describe("work an app says is not a suggestion", () => {
-  beforeEach(() => _reset());
+  beforeEach(() => { _reset(); setSettings({ hubPausedUntil: "" }); });
 
   // A source that hands back exactly what we want to test, the way a real feed would.
   const feed = (items: Record<string, unknown>[]) => ({

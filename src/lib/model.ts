@@ -233,6 +233,9 @@ export interface Settings {
   hub: Record<string, HubConfig>; // the other apps Cadence pulls from, by source id
   hubDaily: number;          // minutes a day the hub may claim for imported work
   hubAuto: boolean;          // the hub plans and adds by itself, without asking
+  hubPausedUntil: string;    // YYYY-MM-DD: nothing from your apps reaches your days before this
+  hubRestartOn: string;      // YYYY-MM-DD: the day every app begins again at its week 1, day 1
+  hubRestart: { on: string; at: string; cleared: string[] } | null; // the restart already carried out
   hubLast: import("./hub/auto").HubRun | null; // what it last added, for undo
 }
 
@@ -268,6 +271,10 @@ export const DEFAULT_SETTINGS: Settings = {
   backlogLast: null,
   hubAuto: true,
   hubLast: null,
+  // Paused over the turn of the year; everything begins again on the first of January.
+  hubPausedUntil: "2027-01-01",
+  hubRestartOn: "2027-01-01",
+  hubRestart: null,
   hub: {},
   hubDaily: 240,
 };

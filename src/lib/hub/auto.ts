@@ -3,6 +3,7 @@ import { today } from "../dates";
 import { get, put, settings, setSettings } from "../store";
 import { accept, enabledSources, propose, pull, waiting } from "./hub";
 import { aiPlan } from "./plan-ai";
+import { hubPaused, pauseLine } from "./restart";
 
 // The hub on autopilot: pull from your apps, let the AI choose the days (or the arithmetic planner
 // when there's no AI), and write it all straight into your plan. Nothing waits for an "Accept".
@@ -18,6 +19,10 @@ export interface HubRun {
 
 /** Runs the whole thing once: pull, plan, add. */
 export async function planHubNow(): Promise<HubRun> {
+  if (hubPaused()) {
+    // Say so rather than reporting an empty plan as though there were nothing to do.
+    return { at: new Date().toISOString(), by: "rules", note: pauseLine(), added: [], notNow: [] };
+  }
   await pull();
   let by: HubRun["by"] = "rules", note = "", notNow: HubRun["notNow"] = [];
   let placements = [] as ReturnType<typeof propose>;

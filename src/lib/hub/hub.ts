@@ -4,6 +4,7 @@ import type { ShelfItem, Task } from "../model";
 import { all, create, get, put, settings } from "../store";
 import { SOURCES } from "./sources";
 import type { HubConfig, HubItem } from "./types";
+import { hubPaused, sweepImported } from "./restart";
 
 // Pulling, shelving and placing. What a source offers lands on the shelf; the planner (auto.ts)
 // then writes the days onto your plan by itself.
@@ -30,6 +31,9 @@ export interface PullResult { added: number; updated: number; removed: number; p
  */
 export async function pull(from = today(), to = addDays(today(), HORIZON)): Promise<PullResult> {
   const r: PullResult = { added: 0, updated: 0, removed: 0, placed: 0 };
+  // While the hub is paused nothing is read, nothing is shelved and nothing is tidied away:
+  // your apps are simply left alone until the day you said.
+  if (hubPaused(from)) { sweepImported(); return r; }
   const seen = new Set<string>();
 
   for (const source of enabledSources()) {

@@ -9,6 +9,7 @@ import { SOURCES, sourceById } from "../lib/hub/sources";
 import { aiReady } from "../lib/ai";
 import { aiProblem } from "../lib/gemini";
 import { plans } from "../lib/hub/bible";
+import { hubPaused, pauseLine, undoRestart } from "../lib/hub/restart";
 import type { HubConfig, HubField, HubSource } from "../lib/hub/types";
 import { DAY_LONG, minutesLabel, niceDate, today } from "../lib/dates";
 import { setSettings, useColl, useSettings } from "../lib/store";
@@ -62,7 +63,9 @@ export function HubPage() {
   return (
     <Page wide>
       <PageHeader title="Hub" eyebrow={`${ready.length} app${ready.length === 1 ? "" : "s"} connected`}
-        sub={s.hubAuto
+        sub={hubPaused()
+          ? `${pauseLine()}. Every app then begins again at week 1, day 1, up to ${minutesLabel(dailyBudget())} a day.`
+          : s.hubAuto
           ? `Planned for you${aiReady() ? " by your AI" : ""}, at up to ${minutesLabel(dailyBudget())} a day.${run ? ` Last planned ${timeAgo(run.at)}.` : ""}`
           : "Automatic planning is off. Plan now to add your apps' work to your days."}>
         <Button size="sm" variant="soft" onClick={() => void planNow()} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Plan now</Button>
@@ -146,6 +149,7 @@ export function ConnectedApps() {
           </div>
         </div>
       </div>
+      <PauseCard />
       {SOURCES.map(source => <SourceCard key={source.id} source={source} />)}
       <FeedFormat />
     </div>
@@ -192,6 +196,42 @@ function FeedFormat() {
 
 /** Selah picks the day's reading itself, so Cadence's own plan would be a second one. */
 const selahSendsReading = () => { const c = configFor("selah"); return !!c.on && !!c.url; };
+
+/** Holding the hub off, and the day everything begins again. */
+function PauseCard() {
+  const s = useSettings();
+  const paused = hubPaused();
+  const done = s.hubRestart;
+  return (
+    <div className="rounded-xl bg-surface-2 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[15px]">Hold your apps off until</div>
+          <div className="text-xs text-muted">
+            Nothing from your apps reaches your days before this. On that day every app begins again
+            at its own week 1, day 1, and what is waiting now is cleared.
+          </div>
+        </div>
+        <div className="flex flex-none items-center gap-1.5">
+          <input type="date" className="field h-9 w-[150px] py-0 text-sm" value={s.hubPausedUntil ?? ""}
+            onChange={e => setSettings({ hubPausedUntil: e.target.value, hubRestartOn: e.target.value })} />
+          {paused && <Button size="sm" onClick={() => setSettings({ hubPausedUntil: "" })}>Resume now</Button>}
+        </div>
+      </div>
+      <p className="mt-2 text-xs text-faint">
+        {paused
+          ? `${pauseLine()}. From then: week 1, day 1, up to ${minutesLabel(dailyBudget())} a day.`
+          : "Not paused. Your apps' work is being planned into your days."}
+        {done?.cleared?.length ? ` · ${done.cleared.length} cleared when it was set` : ""}
+      </p>
+      {!!done?.cleared?.length && (
+        <Button size="sm" className="mt-2" onClick={() => { const n = undoRestart(); toast(n ? `Put ${n} back on your days` : "Nothing left to put back"); }}>
+          <Undo2 size={14} /> Put back what was cleared
+        </Button>
+      )}
+    </div>
+  );
+}
 
 function SourceCard({ source }: { source: HubSource }) {
   const cfg = configFor(source.id);

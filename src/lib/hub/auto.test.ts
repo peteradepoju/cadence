@@ -7,6 +7,7 @@ import { today } from "../dates";
 describe("the hub on autopilot", () => {
   beforeEach(() => {
     _reset();
+    setSettings({ hubPausedUntil: "" });
     setSettings({ aiOn: false, aiKey: "" });
     setConfig("python-atlas", { on: true, week: 1, day: 1, anchorDate: today() });
   });

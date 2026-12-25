@@ -28,6 +28,7 @@ const courseSources: HubSource[] = CURRICULA.map(c => ({
     { key: "day", label: "Day within that week", type: "number" },
     { key: "anchorDate", label: "As of", hint: "The date those numbers were true", type: "date" },
   ],
+  restart: (date: string) => ({ week: 1, day: 1, anchorDate: date }),
   problem(cfg) {
     if (!cfg.anchorDate) return "Say which week and day you're on, and the date that was true.";
     if (!cfg.week || cfg.week < 1 || cfg.week > c.weeks) return `Week must be between 1 and ${c.weeks}.`;
@@ -73,6 +74,7 @@ const bibleSource: HubSource = {
     { key: "planId", label: "Plan", type: "plan" },
     { key: "startedAt", label: "Started on", type: "date" },
   ],
+  restart: (date: string) => ({ startedAt: date }),
   problem(cfg) {
     if (!cfg.planId) return "Choose a reading plan.";
     if (!planById(cfg.planId)) return "That plan is no longer available.";
