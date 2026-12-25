@@ -204,3 +204,50 @@ describe("a pause that holds on every device", () => {
     expect(get("tasks", t.id)).toBeTruthy();
   });
 });
+
+describe("the day's reading waits with everything else", () => {
+  beforeEach(() => { _reset(); setSettings({ hubPausedUntil: JAN, hubRestartOn: JAN, hubRestart: null }); });
+
+  // Selah sends the day's Bible reading marked as not-a-suggestion, so it normally goes straight
+  // onto the day without being asked about. A pause has to hold it too: it was asked for.
+  const reading = () => ({
+    id: "selah", name: "Selah", blurb: "", needs: "url" as const,
+    fields: [{ key: "url" as const, label: "Feed", type: "text" as const }],
+    problem: () => null,
+    items: () => ([{
+      sourceId: "selah", externalId: "bible:plan:today", title: "Bible: Psalms 6-10",
+      due: today(), duration: 30, priority: 1 as const, project: "Bible", auto: true, streak: true, kind: "reading" as const,
+    }] as never),
+  });
+
+  it("does not arrive while paused, even though it never waits to be accepted", async () => {
+    SOURCES.push(reading());
+    try {
+      setConfig("selah", { on: true, url: "https://example.test/feed" });
+      const r = await pull("2026-12-26", "2026-12-31");
+      expect(r.placed).toBe(0);
+      expect(all("tasks").length).toBe(0);
+      expect(waiting().length).toBe(0);
+    } finally { SOURCES.pop(); }
+  });
+
+  it("is taken off the days it already reached", async () => {
+    SOURCES.push(reading());
+    try {
+      const t = addTask({ title: "Bible: Psalms 6-10", source: "selah", externalId: "bible:plan:today", due: today(), priority: 1 });
+      await pull("2026-12-26", "2026-12-31");
+      expect(get("tasks", t.id)).toBeUndefined();
+    } finally { SOURCES.pop(); }
+  });
+
+  it("comes back by itself once the pause is over", async () => {
+    SOURCES.push(reading());
+    try {
+      setSettings({ hubPausedUntil: "" });
+      setConfig("selah", { on: true, url: "https://example.test/feed" });
+      const r = await pull(today(), today());
+      expect(r.placed).toBe(1);
+      expect(all("tasks")[0].title).toContain("Psalms");
+    } finally { SOURCES.pop(); }
+  });
+});
